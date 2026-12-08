@@ -130,7 +130,7 @@ def main(argv=None):
             raise Failure(f"The workflow did not start. Check https://github.com/{repo}/actions/workflows/{WORKFLOW}")
         url = f"https://github.com/{repo}/actions/runs/{run_id}"
         print(f"Run {run_id}; this usually takes 5 to 10 minutes.\n  {url}")
-        run(["gh", "run", "watch", str(run_id), "--repo", repo, "--interval", "20"], capture=True, check=False)
+        run(["gh", "run", "watch", str(run_id), "--repo", repo, "--interval", "10"], capture=True, check=False)
         conclusion = run(["gh", "run", "view", str(run_id), "--repo", repo, "--json", "conclusion",
                           "--jq", ".conclusion"], capture=True)
         passed = conclusion == "success"

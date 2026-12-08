@@ -1,0 +1,111 @@
+name: Setup build tools
+description: Select pinned Xcode, install or restore pinned Tuist, and restore SwiftPM/Tuist caches.
+
+inputs:
+  xcode-version:
+    description: Xcode version installed under /Applications/Xcode_<version>.app
+    required: false
+    default: "26.6"
+  tuist-version:
+    description: Pinned Tuist version
+    required: false
+    default: "4.207.0"
+  tuist-sha256:
+    description: Expected SHA-256 of tuist.zip
+    required: false
+    default: "583fec75cc187bb84a30509ba5afe7455607547be0917fdcf5899a7ef338305e"
+  install-tuist:
+    description: Whether to install Tuist into RUNNER_TEMP/tuist
+    required: false
+    default: "true"
+  restore-caches:
+    description: Whether to restore SwiftPM and Tuist caches
+    required: false
+    default: "true"
+  save-caches:
+    description: Whether to save caches after the job (set false for untrusted draft code)
+    required: false
+    default: "true"
+  cache-scope:
+    description: Cache namespace separating different build contexts
+    required: false
+    default: "host"
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode ${{ inputs.xcode-version }}
+      shell: bash
+      env:
+        XCODE_VERSION: ${{ inputs.xcode-version }}
+      run: |
+        set -euo pipefail
+        sudo xcode-select --switch "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+        xcodebuild -version
+        swift --version
+        test "$(xcodebuild -version | sed -n '1p')" = "Xcode ${XCODE_VERSION}"
+
+    - name: Cache pinned Tuist
+      id: tuist-cache
+      if: inputs.install-tuist == 'true' && inputs.save-caches == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/tuist
+        key: tuist-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tuist-version }}-${{ inputs.tuist-sha256 }}
+
+    - name: Restore pinned Tuist (read-only)
+      id: tuist-cache-ro
+      if: inputs.install-tuist == 'true' && inputs.save-caches != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/tuist
+        key: tuist-${{ runner.os }}-${{ runner.arch }}-${{ inputs.tuist-version }}-${{ inputs.tuist-sha256 }}
+
+    - name: Install pinned Tuist
+      if: inputs.install-tuist == 'true' && steps.tuist-cache.outputs.cache-hit != 'true' && steps.tuist-cache-ro.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TUIST_VERSION: ${{ inputs.tuist-version }}
+        TUIST_SHA256: ${{ inputs.tuist-sha256 }}
+      run: |
+        set -euo pipefail
+        curl --fail --location --retry 3 --output "$RUNNER_TEMP/tuist.zip" \
+          "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip"
+        echo "$TUIST_SHA256  $RUNNER_TEMP/tuist.zip" | shasum --algorithm 256 --check
+        rm -rf "$RUNNER_TEMP/tuist"
+        mkdir -p "$RUNNER_TEMP/tuist"
+        ditto -x -k "$RUNNER_TEMP/tuist.zip" "$RUNNER_TEMP/tuist"
+        rm -f "$RUNNER_TEMP/tuist.zip"
+
+    - name: Add Tuist to PATH
+      if: inputs.install-tuist == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        test -x "$RUNNER_TEMP/tuist/tuist"
+        echo "$RUNNER_TEMP/tuist" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/tuist/tuist" version
+
+    - name: Cache SwiftPM and Tuist manifests
+      if: inputs.restore-caches == 'true' && inputs.save-caches == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/Library/Caches/org.swift.swiftpm
+          ~/Library/Caches/Tuist
+          ${{ runner.temp }}/SourcePackages
+        key: build-caches-${{ runner.os }}-${{ runner.arch }}-xcode-${{ inputs.xcode-version }}-tuist-${{ inputs.tuist-version }}-${{ inputs.cache-scope }}-${{ hashFiles('Package.resolved', 'Modules/*/Package.resolved', 'Project.swift', 'Tuist/ProjectDescriptionHelpers/*.swift') }}
+        restore-keys: |
+          build-caches-${{ runner.os }}-${{ runner.arch }}-xcode-${{ inputs.xcode-version }}-tuist-${{ inputs.tuist-version }}-${{ inputs.cache-scope }}-
+
+    - name: Restore SwiftPM and Tuist manifests (read-only)
+      if: inputs.restore-caches == 'true' && inputs.save-caches != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/Library/Caches/org.swift.swiftpm
+          ~/Library/Caches/Tuist
+          ${{ runner.temp }}/SourcePackages
+        key: build-caches-${{ runner.os }}-${{ runner.arch }}-xcode-${{ inputs.xcode-version }}-tuist-${{ inputs.tuist-version }}-${{ inputs.cache-scope }}-${{ hashFiles('Package.resolved', 'Modules/*/Package.resolved', 'Project.swift', 'Tuist/ProjectDescriptionHelpers/*.swift') }}
+        restore-keys: |
+          build-caches-${{ runner.os }}-${{ runner.arch }}-xcode-${{ inputs.xcode-version }}-tuist-${{ inputs.tuist-version }}-${{ inputs.cache-scope }}-

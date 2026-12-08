@@ -18,6 +18,7 @@ Simulator, not that the app works or that it behaves the same on a device.
 Run it on macOS with Xcode. It exits 1 when the app or a mini app crashed.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import json
 from pathlib import Path
@@ -134,13 +135,33 @@ def stop_messages(console):
     return (found or lines[-3:])[:5]
 
 
-def screenshot(simulator, path):
-    """A JPEG screenshot, scaled down so it is quick to load on a phone."""
-    png = path.with_suffix(".png")
-    simctl("io", simulator, "screenshot", "--type=png", str(png))
+def convert_png_to_jpeg(png, path):
+    """撮影した PNG をモバイル表示向けにリサイズして JPEG へ変換する。"""
     subprocess.run(["sips", "--resampleWidth", "600", "-s", "format", "jpeg", "-s", "formatOptions", "70",
                     str(png), "--out", str(path)], check=True, capture_output=True)
     png.unlink()
+
+
+def screenshot(simulator, path, executor=None):
+    """A JPEG screenshot, scaled down so it is quick to load on a phone."""
+    png = path.with_suffix(".png")
+    simctl("io", simulator, "screenshot", "--type=png", str(png))
+    if executor is not None:
+        return executor.submit(convert_png_to_jpeg, png, path)
+    convert_png_to_jpeg(png, path)
+    return None
+
+
+def wait_for_app(process, duration, poll_interval=0.25):
+    """最大 `duration` 秒待機し、プロセスが早期終了（クラッシュ）した場合は即座に抜ける。"""
+    deadline = time.monotonic() + duration
+    while True:
+        if process.poll() is not None:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(poll_interval, remaining))
 
 
 def launch(simulator, bundle_id, *arguments):
@@ -185,43 +206,50 @@ def main(argv=None):
                      LIST_ARGUMENT, timeout=90, check=False)
     apps = parse_mini_apps(listing.stdout)
     results, crashed_launch = [], None
-    if not apps:
-        time.sleep(3)
-        crashed_launch = new_crash(bundle_id, start, seen) or [
-            f"No mini apps were listed (exit status {listing.returncode}).",
-            *[line for line in (listing.stdout + listing.stderr).strip().splitlines()[-10:]]]
-    else:
-        launch(args.simulator, bundle_id)
-        time.sleep(args.wait)
-        screenshot(args.simulator, args.output / "home.jpg")
-        results.append(("home", "Mini app list", "OK", [], "home.jpg"))
-    for app_id, title in apps:
-        opened = time.time() - 1
-        # With --console-pty, launch keeps running with the app and records what it prints.
-        console_path = args.output / f"{app_id}.console.txt"
-        with console_path.open("w", encoding="utf-8") as console:
-            process = subprocess.Popen(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process",
-                                        args.simulator, bundle_id, OPEN_ARGUMENT, app_id],
-                                       stdout=console, stderr=subprocess.STDOUT)
-            time.sleep(args.wait)
-            alive = is_running(simctl("spawn", args.simulator, "launchctl", "list").stdout, bundle_id)
-            if alive:
-                image = f"{app_id}.jpg"
-                screenshot(args.simulator, args.output / image)
-            simctl("terminate", args.simulator, bundle_id, check=False)
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                process.kill()
-        printed = console_path.read_text(encoding="utf-8", errors="replace")
-        console_path.unlink()
-        if alive:
-            results.append((app_id, title, "OK", [], image))
+    # PNG から JPEG への変換はバックグラウンドで並列実行し、ミニアプリ切り替え間の待ちを減らす。
+    conversion_futures = []
+    with ThreadPoolExecutor(max_workers=2) as image_pool:
+        if not apps:
+            time.sleep(3)
+            crashed_launch = new_crash(bundle_id, start, seen) or [
+                f"No mini apps were listed (exit status {listing.returncode}).",
+                *[line for line in (listing.stdout + listing.stderr).strip().splitlines()[-10:]]]
         else:
-            # GitHub's macOS runners may write no crash report; the console usually says why.
-            details = stop_messages(printed) + (new_crash(bundle_id, opened, seen) or [])
-            details = details or ["The app stopped; it printed nothing and no crash report was found."]
-            results.append((app_id, title, "CRASHED", details, None))
+            launch(args.simulator, bundle_id)
+            time.sleep(args.wait)
+            conversion_futures.append(screenshot(args.simulator, args.output / "home.jpg", executor=image_pool))
+            results.append(("home", "Mini app list", "OK", [], "home.jpg"))
+        for app_id, title in apps:
+            opened = time.time() - 1
+            # With --console-pty, launch keeps running with the app and records what it prints.
+            console_path = args.output / f"{app_id}.console.txt"
+            with console_path.open("w", encoding="utf-8") as console:
+                process = subprocess.Popen(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process",
+                                            args.simulator, bundle_id, OPEN_ARGUMENT, app_id],
+                                           stdout=console, stderr=subprocess.STDOUT)
+                wait_for_app(process, args.wait)
+                alive = process.poll() is None and is_running(
+                    simctl("spawn", args.simulator, "launchctl", "list").stdout, bundle_id)
+                if alive:
+                    image = f"{app_id}.jpg"
+                    conversion_futures.append(screenshot(args.simulator, args.output / image, executor=image_pool))
+                simctl("terminate", args.simulator, bundle_id, check=False)
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+            printed = console_path.read_text(encoding="utf-8", errors="replace")
+            console_path.unlink()
+            if alive:
+                results.append((app_id, title, "OK", [], image))
+            else:
+                # GitHub's macOS runners may write no crash report; the console usually says why.
+                details = stop_messages(printed) + (new_crash(bundle_id, opened, seen) or [])
+                details = details or ["The app stopped; it printed nothing and no crash report was found."]
+                results.append((app_id, title, "CRASHED", details, None))
+        for future in conversion_futures:
+            if future is not None:
+                future.result()
 
     report = format_report(device, results, crashed_launch, args.screenshot_url)
     (args.output / "report.txt").write_text(report + "\n", encoding="utf-8")

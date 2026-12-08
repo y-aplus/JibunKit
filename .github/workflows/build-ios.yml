@@ -189,30 +189,19 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Select Xcode 26.6 Swift toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
-          swift --version
+      - name: Setup Xcode, Tuist and build caches
+        uses: ./.github/actions/setup-build-tools
+        with:
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          install-tuist: ${{ inputs.simulator_tests }}
+          cache-scope: sdk-aliases
       - name: Compare standalone and combined SDK packages
         if: ${{ !inputs.simulator_tests }}
         shell: bash
         run: |
           set -euo pipefail
           python3 Tools/verify-package-sdk-aliases.py --evidence-dir "$RUNNER_TEMP/PackageSDKAliases"
-      - name: Install pinned Tuist
-        if: inputs.simulator_tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/tuist.zip" \
-            "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip"
-          echo "$TUIST_SHA256  $RUNNER_TEMP/tuist.zip" | shasum --algorithm 256 --check
-          mkdir -p "$RUNNER_TEMP/tuist"
-          ditto -x -k "$RUNNER_TEMP/tuist.zip" "$RUNNER_TEMP/tuist"
-          echo "$RUNNER_TEMP/tuist" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/tuist/tuist" version
 
       - name: Prepare simulator tests
         if: inputs.simulator_tests
@@ -453,26 +442,12 @@ jobs:
             done
           fi
 
-      - name: Select Xcode 26.6
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
-          xcodebuild -version
-          swift --version
-          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 26.6"
-
-      - name: Install pinned Tuist
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/tuist.zip" \
-            "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip"
-          echo "$TUIST_SHA256  $RUNNER_TEMP/tuist.zip" | shasum --algorithm 256 --check
-          mkdir -p "$RUNNER_TEMP/tuist"
-          ditto -x -k "$RUNNER_TEMP/tuist.zip" "$RUNNER_TEMP/tuist"
-          echo "$RUNNER_TEMP/tuist" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/tuist/tuist" version
+      - name: Setup Xcode, Tuist and build caches
+        uses: ./.github/actions/setup-build-tools
+        with:
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          cache-scope: host
 
       - name: Check Feature connections, document links and host strings
         shell: bash
@@ -544,7 +519,8 @@ jobs:
           tuist generate --path Modules/Records --no-open
           xcodebuild build -workspace Modules/Records/RecordsExample.xcworkspace -scheme RecordsExample \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/RecordsDerivedData" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/RecordsDerivedData" \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
 
       - name: Verify native Feature template
         id: feature-template
@@ -573,7 +549,8 @@ jobs:
           tuist generate --path Modules/Notes --no-open
           xcodebuild build -workspace Modules/Notes/NotesExample.xcworkspace -scheme NotesExample \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/TemplateDerivedData" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/TemplateDerivedData" \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
           python3 - <<'PY'
           from pathlib import Path
           import os
@@ -753,7 +730,8 @@ jobs:
           tuist generate --no-open
           xcodebuild build -workspace JibunKit.xcworkspace -scheme JibunKit-App \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/TemplateHostDerivedData" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/TemplateHostDerivedData" \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
           host_app="$RUNNER_TEMP/TemplateHostDerivedData/Build/Products/Release-iphoneos/JibunKit_App.app"
           host_widget="$host_app/PlugIns/JibunKitWidget_Extension.appex"
           if [[ "$FEATURE_UI_TEST_FILTER" == *P1IntentsUITests* || "$P1_DEVICE_VALIDATION" == true ]]; then
@@ -783,6 +761,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Verify, ad-hoc sign, and package IPA
@@ -995,7 +975,9 @@ jobs:
           set -euo pipefail
           xcodebuild build -workspace JibunKit.xcworkspace -scheme CounterExample \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/SimulatorDerivedData" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/SimulatorDerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
           xcrun simctl install "$SIMULATOR_ID" "$RUNNER_TEMP/SimulatorDerivedData/Build/Products/Debug-iphonesimulator/CounterExample.app"
 
       - name: Test generated standalone Feature
@@ -1112,7 +1094,9 @@ jobs:
           set -euo pipefail
           xcodebuild build -workspace JibunKit.xcworkspace -scheme BackupHarness \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/SimulatorDerivedData" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/SimulatorDerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
           xcrun simctl install "$SIMULATOR_ID" "$RUNNER_TEMP/SimulatorDerivedData/Build/Products/Debug-iphonesimulator/BackupHarness.app"
 
       - name: Run simulator integration checks
@@ -1136,9 +1120,11 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -derivedDataPath "$RUNNER_TEMP/SimulatorDerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             -resultBundlePath "$RUNNER_TEMP/Migration.xcresult" \
             "${selection[@]}" \
             -parallel-testing-enabled NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/simulator-tests.log"
           if [[ -n "$UI_TEST_FILTER" ]]; then
             python3 Tools/validate-focused-ui-test.py "$UI_TEST_FILTER" \
@@ -1156,9 +1142,11 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -derivedDataPath "$RUNNER_TEMP/SimulatorDerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             -resultBundlePath "$RUNNER_TEMP/FilesRoundTrip.xcresult" \
             -only-testing:MigrationUITests/MigrationUITests/testBackupRoundTripRestoresOnlySelectedCounter \
             -parallel-testing-enabled NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/files-round-trip.log"
 
       - name: Test Records editing and persistence

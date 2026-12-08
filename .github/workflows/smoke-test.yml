@@ -86,27 +86,17 @@ jobs:
           fi
           cat "$RUNNER_TEMP/check.txt"
 
-      - name: Select Xcode 26.6
+      - name: Setup Xcode, Tuist and build caches
         if: steps.check.outputs.skip != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
-          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 26.6"
+        uses: ./.github/actions/setup-build-tools
+        with:
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          # ドラフト（他リポジトリ由来の未接続コード）はキャッシュへ保存しない。
+          save-caches: ${{ inputs.draft == '' }}
+          cache-scope: host
 
-      - name: Install pinned Tuist
-        if: steps.check.outputs.skip != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/tuist.zip" \
-            "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip"
-          echo "$TUIST_SHA256  $RUNNER_TEMP/tuist.zip" | shasum --algorithm 256 --check
-          mkdir -p "$RUNNER_TEMP/tuist"
-          ditto -x -k "$RUNNER_TEMP/tuist.zip" "$RUNNER_TEMP/tuist"
-          echo "$RUNNER_TEMP/tuist" >> "$GITHUB_PATH"
-
-      - name: Boot a Simulator
+      - name: Select Simulator
         if: steps.check.outputs.skip != 'true'
         shell: bash
         run: |
@@ -127,7 +117,6 @@ jobs:
           PY
           )"
           echo "SIMULATOR_ID=$sim_id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$sim_id"
 
       - name: Build, open each mini app and take screenshots
         id: launch
@@ -135,6 +124,9 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          # シミュレーター起動をプロジェクト生成・ビルドと並列実行し、待機時間を隠蔽する。
+          xcrun simctl boot "$SIMULATOR_ID" > /dev/null 2>&1 &
+          boot_pid=$!
           status=0
           {
             tuist generate --no-open && xcodebuild build \
@@ -143,6 +135,11 @@ jobs:
               -configuration Debug \
               -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              ONLY_ACTIVE_ARCH=YES \
+              DEBUG_INFORMATION_FORMAT=dwarf \
+              ENABLE_TESTABILITY=NO \
               CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
           } > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
           shots="$RUNNER_TEMP/screenshots"
@@ -153,6 +150,7 @@ jobs:
               grep -vE '^(Draft, not connected|[0-9]+ finding)' "$RUNNER_TEMP/check.txt" || true
             fi
             if [[ "$status" -ne 0 ]]; then
+              kill "$boot_pid" 2>/dev/null || true
               errors="$(grep -E '^/.+:[0-9]+:[0-9]+: error: ' "$RUNNER_TEMP/build.log" | sed "s|^$GITHUB_WORKSPACE/||" | sort -u || true)"
               if [[ -n "$errors" ]]; then
                 echo "The app did not compile for the Simulator, so nothing was opened. Compile errors ($(echo "$errors" | wc -l | tr -d ' ')):"
@@ -162,6 +160,7 @@ jobs:
                 tail -40 "$RUNNER_TEMP/build.log"
               fi
             else
+              wait "$boot_pid" || true
               xcrun simctl bootstatus "$SIMULATOR_ID" -b > /dev/null
               python3 Tools/smoke-test.py --simulator "$SIMULATOR_ID" \
                 --app "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/JibunKit_App.app" \

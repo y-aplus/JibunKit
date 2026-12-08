@@ -44,23 +44,12 @@ jobs:
           python3 Tools/jibunkit-feature.py check
           python3 Tools/check-localization.py
 
-      - name: Select Xcode 26.6
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
-          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 26.6"
-
-      - name: Install pinned Tuist
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/tuist.zip" \
-            "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip"
-          echo "$TUIST_SHA256  $RUNNER_TEMP/tuist.zip" | shasum --algorithm 256 --check
-          mkdir -p "$RUNNER_TEMP/tuist"
-          ditto -x -k "$RUNNER_TEMP/tuist.zip" "$RUNNER_TEMP/tuist"
-          echo "$RUNNER_TEMP/tuist" >> "$GITHUB_PATH"
+      - name: Setup Xcode, Tuist and build caches
+        uses: ./.github/actions/setup-build-tools
+        with:
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          cache-scope: host
 
       - name: Generate and build
         shell: bash
@@ -74,6 +63,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
           [[ "$status" -eq 0 ]] && exit 0
           errors="$(grep -E '^/.+:[0-9]+:[0-9]+: error: ' "$RUNNER_TEMP/build.log" | sed "s|^$GITHUB_WORKSPACE/||" | sort -u || true)"
@@ -143,28 +134,33 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: build-${{ github.run_id }}
     steps:
-      - name: Create the prerelease
+      - name: Create the prerelease with IPA and symbol files
         shell: bash
         run: |
           set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --name JibunKit-ad-hoc --dir ipa
+          # IPA と dSYM を並列ダウンロードし、1 回のリリース作成で同時に添付する。
+          gh run download "$GITHUB_RUN_ID" --name JibunKit-ad-hoc --dir ipa &
+          ipa_pid=$!
+          gh run download "$GITHUB_RUN_ID" --name JibunKit-dSYMs --dir dsyms &
+          dsym_pid=$!
+          wait "$ipa_pid"
+          dsym_ok=true
+          if ! wait "$dsym_pid"; then
+            dsym_ok=false
+          fi
           unzip -tq ipa/JibunKit.ipa
           sha="$(sha256sum ipa/JibunKit.ipa | cut -d' ' -f1)"
-          gh release create "$TAG" ipa/JibunKit.ipa \
-            --prerelease --target "$GITHUB_SHA" --title "$TAG" \
-            --notes "Built from $GITHUB_SHA by run $GITHUB_RUN_ID (quick build, no tests). SHA-256: $sha"
-          echo "Direct IPA link: https://github.com/$GH_REPO/releases/download/$TAG/JibunKit.ipa" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Attach the symbol files
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh run download "$GITHUB_RUN_ID" --name JibunKit-dSYMs --dir dsyms; then
+          assets=(ipa/JibunKit.ipa)
+          if [[ "$dsym_ok" == true && -f dsyms/JibunKit-dSYMs.zip ]]; then
             unzip -tq dsyms/JibunKit-dSYMs.zip
-            gh release upload "$TAG" dsyms/JibunKit-dSYMs.zip
+            assets+=(dsyms/JibunKit-dSYMs.zip)
           else
             echo "::warning::No symbol files to attach."
           fi
+          gh release create "$TAG" "${assets[@]}" \
+            --prerelease --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "Built from $GITHUB_SHA by run $GITHUB_RUN_ID (quick build, no tests). SHA-256: $sha"
+          echo "Direct IPA link: https://github.com/$GH_REPO/releases/download/$TAG/JibunKit.ipa" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove older build prereleases
         shell: bash

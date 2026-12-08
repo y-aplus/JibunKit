@@ -21,7 +21,7 @@ struct GetBuiltIPAIntent: AppIntent {
         // Shortcuts may cold-launch the app without opening Build.
         guard MiniAppRegistry.management.isEnabled(BuilderMiniApp.id) else { throw BuilderUnavailable() }
         let file = try await MiniAppRestoreCoordinator.shared.withStoreAccess(for: BuilderMiniApp.id) {
-            try await BuiltIPA.latest(storage: BuilderMiniApp.storage, transport: URLSessionBuildTransport(),
+            try await BuiltIPA.latest(storage: BuilderMiniApp.storage, transport: BuilderMiniApp.transport,
                                       ipaDirectory: BuilderMiniApp.ipaDirectory)
         }
         // Pass the bytes, so Shortcuts need not read this app's temporary directory.

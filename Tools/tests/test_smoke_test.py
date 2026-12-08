@@ -97,5 +97,20 @@ class ReportTests(unittest.TestCase):
                                                "  Mini-app IDs must be unique."])
 
 
+class WaitForAppTests(unittest.TestCase):
+    def test_returns_early_when_process_exits(self):
+        class FakeProcess:
+            def __init__(self):
+                self.calls = 0
+
+            def poll(self):
+                self.calls += 1
+                return 1 if self.calls >= 2 else None
+
+        process = FakeProcess()
+        smoke_test.wait_for_app(process, duration=5.0, poll_interval=0.01)
+        self.assertEqual(process.calls, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

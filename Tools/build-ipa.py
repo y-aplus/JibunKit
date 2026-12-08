@@ -126,7 +126,7 @@ def main(argv=None):
 
     url = f"https://github.com/{repo}/actions/runs/{run_id}"
     print(f"Building {sha[:7]} in run {run_id}; this usually takes about 10 minutes.\n  {url}")
-    if run(["gh", "run", "watch", str(run_id), "--repo", repo, "--exit-status", "--interval", "30"],
+    if run(["gh", "run", "watch", str(run_id), "--repo", repo, "--exit-status", "--interval", "10"],
            check=False) != 0:
         run(["gh", "run", "view", str(run_id), "--repo", repo], check=False)
         raise Failure(f"The build failed. Compiler errors are listed above and in {url}\n"

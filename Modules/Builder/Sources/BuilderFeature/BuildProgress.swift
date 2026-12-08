@@ -76,6 +76,26 @@ public enum BuildTiming {
     public static let startTimeout: TimeInterval = 10 * 60
     /// Allows for a different clock on this device and on GitHub.
     public static let clockTolerance: TimeInterval = 2 * 60
+
+    /// 進捗と処理種別に応じたポーリング間隔（秒）を返す。
+    /// 開始待ちや短時間の操作は素早く検知し、長時間のビルド中は API 消費を抑える。
+    public static func pollInterval(for progress: BuildProgress, isQuickOperation: Bool = false) -> TimeInterval {
+        switch progress {
+        case .waiting: 5
+        case .running: isQuickOperation ? 5 : 15
+        case .none, .finished: 15
+        }
+    }
+}
+
+extension FeatureImportOperation {
+    /// 約1分で完了する軽量な操作かどうか。
+    var isQuickOperation: Bool {
+        switch self {
+        case .add, .update, .remove, .inspect: true
+        case .migrate, .connect, .launch: false
+        }
+    }
 }
 
 public enum BuildTrackingError: Error, Equatable, LocalizedError {

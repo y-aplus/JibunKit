@@ -233,6 +233,19 @@ public enum BuildClientError: Error, Equatable, LocalizedError {
 /// Sends one HTTP request. `followRedirects: false` returns a redirect itself.
 public protocol BuildHTTPTransport: Sendable {
     func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse)
+    /// レスポンス本文を直接ファイルへ保存する（既定実装は `data(for:followRedirects:)` にフォールバックする）。
+    func download(for request: URLRequest, followRedirects: Bool, to destination: URL) async throws -> HTTPURLResponse
+}
+
+public extension BuildHTTPTransport {
+    func download(for request: URLRequest, followRedirects: Bool, to destination: URL) async throws -> HTTPURLResponse {
+        let (data, response) = try await data(for: request, followRedirects: followRedirects)
+        if (200..<300).contains(response.statusCode), !data.isEmpty {
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: destination, options: .atomic)
+        }
+        return response
+    }
 }
 
 /// Starts the repository's quick build, follows it and fetches its IPA through
@@ -311,16 +324,15 @@ public struct GitHubBuildClient: Sendable {
         guard let asset = release.assets.first(where: { $0.name == Self.ipaName }) else {
             throw BuildClientError.missingIPA
         }
-        let data = try await downloadFromStorage(authorized(URLRequest(url: asset.url), accept: "application/octet-stream"))
-        guard !data.isEmpty else { throw BuildClientError.missingIPA }
-        try data.write(to: destination, options: .atomic)
+        try await downloadFromStorageToFile(authorized(URLRequest(url: asset.url), accept: "application/octet-stream"),
+                                            to: destination)
     }
 
     /// The screenshots that the Launch check attached to the run's `launch-RUN_ID`
     /// prerelease, in the order of the report; none when it has no such prerelease.
     public func launchScreenshots(runID: Int) async throws -> [LaunchScreenshot] {
         struct Release: Decodable {
-            struct Asset: Decodable { let name: String; let url: URL }
+            struct Asset: Decodable, Sendable { let name: String; let url: URL }
             let assets: [Asset]
         }
         let release: Release
@@ -329,10 +341,21 @@ public struct GitHubBuildClient: Sendable {
         } catch BuildClientError.notFound {
             return []
         }
-        var screenshots: [LaunchScreenshot] = []
-        for asset in release.assets where asset.name.hasSuffix(".jpg") {
-            let data = try await downloadFromStorage(authorized(URLRequest(url: asset.url), accept: "application/octet-stream"))
-            screenshots.append(LaunchScreenshot(name: String(asset.name.dropLast(4)), data: data))
+        let assets = release.assets.filter { $0.name.hasSuffix(".jpg") }
+        // スクリーンショットを並列ダウンロードして待機時間を短縮する。
+        let screenshots = try await withThrowingTaskGroup(of: LaunchScreenshot.self) { group in
+            for asset in assets {
+                group.addTask {
+                    let data = try await self.downloadFromStorage(self.authorized(URLRequest(url: asset.url), accept: "application/octet-stream"))
+                    return LaunchScreenshot(name: String(asset.name.dropLast(4)), data: data)
+                }
+            }
+            var collected: [LaunchScreenshot] = []
+            collected.reserveCapacity(assets.count)
+            for try await screenshot in group {
+                collected.append(screenshot)
+            }
+            return collected
         }
         // The mini app list first, then the mini apps by ID.
         return screenshots.sorted { a, b in
@@ -364,25 +387,35 @@ public struct GitHubBuildClient: Sendable {
     /// job that ran has a log.
     public func importReport(runID: Int) async throws -> String? {
         struct Jobs: Decodable {
-            struct Job: Decodable { let id: Int; let conclusion: String? }
+            struct Job: Decodable, Sendable { let id: Int; let conclusion: String? }
             let jobs: [Job]
         }
-        var reports: [String] = []
-        for job in try decode(Jobs.self, from: try await send(path: "actions/runs/\(runID)/jobs")).jobs
-        where job.conclusion != "skipped" {
-            let url = try endpoint(path: "actions/jobs/\(job.id)/logs")
-            let log = try await downloadFromStorage(authorized(URLRequest(url: url)))
-            if let report = Self.report(fromLog: String(decoding: log, as: UTF8.self)) {
-                reports.append(report)
+        let jobs = try decode(Jobs.self, from: try await send(path: "actions/runs/\(runID)/jobs")).jobs
+            .filter { $0.conclusion != "skipped" }
+        // 複数ジョブのログを並列取得し、元のジョブ順で結合する。
+        let indexed = try await withThrowingTaskGroup(of: (Int, String?).self) { group in
+            for (index, job) in jobs.enumerated() {
+                group.addTask {
+                    let url = try self.endpoint(path: "actions/jobs/\(job.id)/logs")
+                    let log = try await self.downloadFromStorage(self.authorized(URLRequest(url: url)))
+                    return (index, Self.report(fromLog: String(decoding: log, as: UTF8.self)))
+                }
             }
+            var collected: [(Int, String?)] = []
+            collected.reserveCapacity(jobs.count)
+            for try await item in group {
+                collected.append(item)
+            }
+            return collected
         }
+        let reports = indexed.sorted { $0.0 < $1.0 }.compactMap(\.1)
         return reports.isEmpty ? nil : reports.joined(separator: "\n\n")
     }
 
     /// The drafts under Modules/ on the branch; none when it has no Modules directory.
     public func drafts() async throws -> [DraftFeature] {
-        struct Entry: Decodable { let name: String; let type: String }
-        struct Manifest: Decodable { let draft: Bool? }
+        struct Entry: Decodable, Sendable { let name: String; let type: String }
+        struct Manifest: Decodable, Sendable { let draft: Bool? }
         let branch = [URLQueryItem(name: "ref", value: repository.branch)]
         let listing: Data
         do {
@@ -390,18 +423,27 @@ public struct GitHubBuildClient: Sendable {
         } catch BuildClientError.notFound {
             return []
         }
-        var drafts: [DraftFeature] = []
-        for entry in try decode([Entry].self, from: listing) where entry.type == "dir" {
-            let manifest: Data
-            do {
-                manifest = try await send(path: "contents/Modules/\(entry.name)/JibunKitFeature.json", query: branch,
-                                          accept: "application/vnd.github.raw+json")
-            } catch BuildClientError.notFound {
-                continue
+        let directories = try decode([Entry].self, from: listing).filter { $0.type == "dir" }
+        // 各モジュールのマニフェストを並列取得して N+1 の待機を解消する。
+        let drafts = try await withThrowingTaskGroup(of: DraftFeature?.self) { group in
+            for entry in directories {
+                group.addTask {
+                    let manifest: Data
+                    do {
+                        manifest = try await self.send(path: "contents/Modules/\(entry.name)/JibunKitFeature.json", query: branch,
+                                                       accept: "application/vnd.github.raw+json")
+                    } catch BuildClientError.notFound {
+                        return nil
+                    }
+                    return (try? self.decode(Manifest.self, from: manifest))?.draft == true
+                        ? DraftFeature(name: entry.name) : nil
+                }
             }
-            if (try? decode(Manifest.self, from: manifest))?.draft == true {
-                drafts.append(DraftFeature(name: entry.name))
+            var collected: [DraftFeature] = []
+            for try await draft in group {
+                if let draft { collected.append(draft) }
             }
+            return collected
         }
         return drafts.sorted { $0.name < $1.name }
     }
@@ -438,6 +480,30 @@ public struct GitHubBuildClient: Sendable {
         }
         try check(response, data: data)
         return data
+    }
+
+    /// 大きなファイル（IPA）をメモリに展開せず、リダイレクト先ストレージから直接ファイルへ書き出す。
+    private func downloadFromStorageToFile(_ request: URLRequest, to destination: URL) async throws {
+        let (data, response) = try await transport.data(for: request, followRedirects: false)
+        if (300..<400).contains(response.statusCode) {
+            guard let location = response.value(forHTTPHeaderField: "Location"), let url = URL(string: location) else {
+                throw BuildClientError.invalidResponse
+            }
+            try? FileManager.default.removeItem(at: destination)
+            let storageResponse = try await transport.download(for: URLRequest(url: url), followRedirects: true, to: destination)
+            try check(storageResponse, data: Data())
+            let attributes = try? FileManager.default.attributesOfItem(atPath: destination.path)
+            let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+            guard size > 0 else {
+                try? FileManager.default.removeItem(at: destination)
+                throw BuildClientError.missingIPA
+            }
+            return
+        }
+        try check(response, data: data)
+        guard !data.isEmpty else { throw BuildClientError.missingIPA }
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: destination, options: .atomic)
     }
 
     private func authorized(_ request: URLRequest, accept: String = "application/vnd.github+json") -> URLRequest {
@@ -504,6 +570,26 @@ public final class URLSessionBuildTransport: NSObject, BuildHTTPTransport, URLSe
         let (data, response) = try await session.data(for: request, delegate: followRedirects ? nil : self)
         guard let response = response as? HTTPURLResponse else { throw BuildClientError.invalidResponse }
         return (data, response)
+    }
+
+    public func download(for request: URLRequest, followRedirects: Bool, to destination: URL) async throws -> HTTPURLResponse {
+        let (temporary, response) = try await session.download(for: request, delegate: followRedirects ? nil : self)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard let response = response as? HTTPURLResponse else { throw BuildClientError.invalidResponse }
+        if (200..<300).contains(response.statusCode) {
+            let fileManager = FileManager.default
+            let attributes = try? fileManager.attributesOfItem(atPath: temporary.path)
+            let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+            if size > 0 {
+                try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if fileManager.fileExists(atPath: destination.path) {
+                    _ = try fileManager.replaceItemAt(destination, withItemAt: temporary)
+                } else {
+                    try fileManager.moveItem(at: temporary, to: destination)
+                }
+            }
+        }
+        return response
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

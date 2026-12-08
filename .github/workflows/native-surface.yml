@@ -58,35 +58,19 @@ jobs:
           case "$IOS_MAJOR" in 26|27) ;; *) echo "Unsupported iOS major" >&2; exit 2 ;; esac
           case "$SURFACE" in p2-combined|ar-action|ble-scenes|identity-push|background-location|location-cold|media|continuing-live|continuing-alarm|continuing-host|continuing-state|interactive-native|interactive-host|intents|widgets|incoming|incoming-os|web-authentication|device-http|spotlight-cold-start) ;; *) exit 2 ;; esac
 
-      - name: Select matching Xcode
-        env:
-          IOS_MAJOR: ${{ inputs.ios_major }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$IOS_MAJOR" == 27 ]]; then
-            sudo xcode-select --switch /Applications/Xcode_27.0.app/Contents/Developer
-          else
-            sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
-          fi
-          xcodebuild -version
-          swift --version
-          expected="Xcode 26.6"
-          if [[ "$IOS_MAJOR" == 27 ]]; then expected="Xcode 27.0"; fi
-          test "$(xcodebuild -version | sed -n '1p')" = "$expected"
-          { sw_vers; xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-version; } > "$RUNNER_TEMP/platform.txt"
+      - name: Setup Xcode, Tuist and build caches
+        uses: ./.github/actions/setup-build-tools
+        with:
+          xcode-version: ${{ inputs.ios_major == '27' && '27.0' || '26.6' }}
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          cache-scope: native-surface
 
-      - name: Install pinned Tuist
+      - name: Record platform info
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/tuist.zip" \
-            "https://github.com/tuist/tuist/releases/download/$TUIST_VERSION/tuist.zip"
-          echo "$TUIST_SHA256  $RUNNER_TEMP/tuist.zip" | shasum --algorithm 256 --check
-          mkdir -p "$RUNNER_TEMP/tuist"
-          ditto -x -k "$RUNNER_TEMP/tuist.zip" "$RUNNER_TEMP/tuist"
-          echo "$RUNNER_TEMP/tuist" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/tuist/tuist" version
+          { sw_vers; xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-version; } > "$RUNNER_TEMP/platform.txt"
 
       - name: Prepare simulator tests
         env:

@@ -12,6 +12,8 @@ enum BuilderMiniApp {
     nonisolated static let id = MiniAppID("builder")
     nonisolated static let context = MiniAppContext(id: id)
     nonisolated static let storage = BuilderHostStorage(context: context)
+    /// URLSession とコネクションプールを再利用するため共有インスタンスを使う。
+    nonisolated static let transport = URLSessionBuildTransport()
     nonisolated static let ipaDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent(id.storageNamespace, isDirectory: true)
 
@@ -54,7 +56,7 @@ private struct BuilderDestination: View {
     var body: some View {
         BuilderRootView(environment: BuilderEnvironment(
             storage: BuilderMiniApp.storage,
-            transport: URLSessionBuildTransport(),
+            transport: BuilderMiniApp.transport,
             ipaDirectory: BuilderMiniApp.ipaDirectory,
             notifications: notifications))
     }

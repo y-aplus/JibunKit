@@ -72,6 +72,8 @@ final class BuilderModel {
     var message: String?
     var isError = false
     var isWorking = false
+    /// 画面全体のリフレッシュが重複実行されるのを防ぐ。
+    private var isRefreshing = false
 
     init(environment: BuilderEnvironment) {
         self.environment = environment
@@ -91,6 +93,13 @@ final class BuilderModel {
     }
 
     var progress: BuildProgress { BuildProgress(state.request) }
+
+    var isBuilding: Bool {
+        switch progress {
+        case .waiting, .running: true
+        case .none, .finished: false
+        }
+    }
 
     var isConfigured: Bool { state.repository != nil && hasToken }
 
@@ -179,16 +188,35 @@ final class BuilderModel {
     }
 
     func refresh() async {
-        await refreshBuild()
-        await refreshImport()
-        await loadImported()
-        await loadScreenshots()
-        await loadUpstream()
-        await loadNewerBuild()
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        guard let client = client() else {
+            imported = []
+            drafts = []
+            upstreamStatus = nil
+            newerBuild = nil
+            return
+        }
+        // 各セクションのネットワーク取得を並列実行して画面の更新を高速化する。
+        async let buildTask: Void = refreshBuild(using: client)
+        async let importTask: Void = refreshImportAndScreenshots(using: client)
+        async let importedTask: Void = loadImported(using: client)
+        async let upstreamTask: Void = loadUpstream(using: client)
+        async let newerBuildTask: Void = loadNewerBuild(using: client)
+        _ = await (buildTask, importTask, importedTask, upstreamTask, newerBuildTask)
     }
 
     func loadNewerBuild() async {
-        guard let installed = environment.installedBuild, let client = client() else {
+        guard let client = client() else {
+            newerBuild = nil
+            return
+        }
+        await loadNewerBuild(using: client)
+    }
+
+    private func loadNewerBuild(using client: GitHubBuildClient) async {
+        guard let installed = environment.installedBuild else {
             newerBuild = nil
             return
         }
@@ -212,7 +240,15 @@ final class BuilderModel {
     }
 
     func loadUpstream() async {
-        guard comparesWithUpstream, let client = client() else {
+        guard let client = client() else {
+            upstreamStatus = nil
+            return
+        }
+        await loadUpstream(using: client)
+    }
+
+    private func loadUpstream(using client: GitHubBuildClient) async {
+        guard comparesWithUpstream else {
             upstreamStatus = nil
             return
         }
@@ -224,14 +260,21 @@ final class BuilderModel {
         }
     }
 
-    private func refreshBuild() async {
-        guard let request = state.request, !(request.run?.isFinished ?? false), let client = client() else { return }
-        isWorking = true
-        defer { isWorking = false }
+    /// 他のボタン操作をブロックせずに、実行中のビルド状態を更新する。
+    func refreshBuild() async {
+        guard let client = client() else { return }
+        await refreshBuild(using: client)
+    }
+
+    private func refreshBuild(using client: GitHubBuildClient) async {
+        guard let request = state.request, !(request.run?.isFinished ?? false) else { return }
         do {
-            state.request = try await client.refresh(request)
+            let updated = try await client.refresh(request)
+            state.request = updated
             try environment.storage.saveState(state)
-            message = nil
+            if updated.run != nil {
+                message = nil
+            }
         } catch {
             show(error)
         }
@@ -283,15 +326,25 @@ final class BuilderModel {
     /// Follows the last import without blocking the other buttons, so the
     /// screen can poll it while it runs.
     func refreshImport() async {
-        guard let request = state.importRequest, !(request.run?.isFinished ?? false) || request.report == nil,
-              let client = client() else { return }
+        guard let client = client() else { return }
+        await refreshImport(using: client)
+    }
+
+    private func refreshImportAndScreenshots(using client: GitHubBuildClient) async {
+        await refreshImport(using: client)
+        await loadScreenshots(using: client)
+    }
+
+    private func refreshImport(using client: GitHubBuildClient) async {
+        guard let request = state.importRequest, !(request.run?.isFinished ?? false) || request.report == nil else { return }
         do {
             let updated = try await client.refresh(request)
             state.importRequest = updated
             try environment.storage.saveState(state)
             if updated.run?.isFinished == true, request.run?.isFinished != true {
-                await loadImported()
-                await loadScreenshots()
+                async let reloadImported: Void = loadImported(using: client)
+                async let reloadScreenshots: Void = loadScreenshots(using: client)
+                _ = await (reloadImported, reloadScreenshots)
             }
         } catch {
             show(error)
@@ -301,19 +354,32 @@ final class BuilderModel {
     func loadImported() async {
         guard let client = client() else {
             imported = []
+            drafts = []
             return
         }
+        await loadImported(using: client)
+    }
+
+    private func loadImported(using client: GitHubBuildClient) async {
         do {
-            imported = try await client.importedFeatures()
-            drafts = try await client.drafts()
+            async let fetchedImported = client.importedFeatures()
+            async let fetchedDrafts = client.drafts()
+            let (importedList, draftList) = try await (fetchedImported, fetchedDrafts)
+            imported = importedList
+            drafts = draftList
         } catch {
             show(error)
         }
     }
 
     func loadScreenshots() async {
+        guard let client = client() else { return }
+        await loadScreenshots(using: client)
+    }
+
+    private func loadScreenshots(using client: GitHubBuildClient) async {
         guard let request = state.importRequest, request.operation.takesScreenshots,
-              let run = request.run, run.isFinished, run.id != screenshotsRunID, let client = client() else { return }
+              let run = request.run, run.isFinished, run.id != screenshotsRunID else { return }
         do {
             screenshots = try await client.launchScreenshots(runID: run.id)
             screenshotsRunID = run.id
@@ -403,10 +469,22 @@ public struct BuilderRootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.refresh() } }
         }
-        // An import takes about a minute, so follow it while the screen is open.
+        // ビルド実行中は画面を開いている間に進捗を自動更新する。
+        .task(id: model.isBuilding) {
+            while model.isBuilding, !Task.isCancelled {
+                let interval = BuildTiming.pollInterval(for: model.progress)
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled else { break }
+                await model.refreshBuild()
+            }
+        }
+        // インポート等の操作実行中も進捗に応じて間隔を調整しながら自動更新する。
         .task(id: model.isImporting) {
             while model.isImporting, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
+                let isQuick = model.state.importRequest?.operation.isQuickOperation ?? false
+                let interval = BuildTiming.pollInterval(for: model.importProgress, isQuickOperation: isQuick)
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled else { break }
                 await model.refreshImport()
             }
         }

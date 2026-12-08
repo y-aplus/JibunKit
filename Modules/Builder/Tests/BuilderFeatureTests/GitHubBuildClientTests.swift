@@ -33,7 +33,7 @@ final class StubTransport: BuildHTTPTransport, @unchecked Sendable {
 final class GitHubBuildClientTests: XCTestCase {
     let repository = BuildRepository(owner: "owner", name: "host", branch: "main")
 
-    func client(_ transport: StubTransport) -> GitHubBuildClient {
+    func client(_ transport: any BuildHTTPTransport) -> GitHubBuildClient {
         GitHubBuildClient(repository: repository, token: "secret", transport: transport)
     }
 
@@ -155,6 +155,74 @@ final class GitHubBuildClientTests: XCTestCase {
         XCTAssertEqual(asset.request.value(forHTTPHeaderField: "Accept"), "application/octet-stream")
         let storage = transport.requests[2].request
         XCTAssertNil(storage.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    func testDownloadIPAUsesStreamingTransportAndRejectsEmptyResponse() async throws {
+        final class StreamingStubTransport: BuildHTTPTransport, @unchecked Sendable {
+            private let lock = NSLock()
+            private let base: StubTransport
+            private let payload: Data
+            private(set) var downloadRequests: [(request: URLRequest, followRedirects: Bool)] = []
+
+            init(replies: [(String, StubTransport.Reply)], payload: Data) {
+                base = StubTransport(replies)
+                self.payload = payload
+            }
+
+            func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
+                try await base.data(for: request, followRedirects: followRedirects)
+            }
+
+            func download(for request: URLRequest, followRedirects: Bool, to destination: URL) async throws -> HTTPURLResponse {
+                try lock.withLock {
+                    downloadRequests.append((request, followRedirects))
+                    if !payload.isEmpty {
+                        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try payload.write(to: destination, options: .atomic)
+                    }
+                    return HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                }
+            }
+        }
+
+        let release = #"{"assets": [{"name": "JibunKit.ipa", "url": "https://api.github.com/repos/owner/host/releases/assets/2"}]}"#
+        let streaming = StreamingStubTransport(replies: [
+            ("/releases/tags/build-42", .init(status: 200, body: release)),
+            ("/releases/assets/2", .init(status: 302, headers: ["Location": "https://objects.example/ipa?signature=x"])),
+        ], payload: Data("STREAMED-IPA".utf8))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("builder-stream-\(UUID()).ipa")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await client(streaming).downloadIPA(runID: 42, to: file)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "STREAMED-IPA")
+        XCTAssertEqual(streaming.downloadRequests.count, 1)
+        XCTAssertTrue(streaming.downloadRequests[0].followRedirects)
+        XCTAssertNil(streaming.downloadRequests[0].request.value(forHTTPHeaderField: "Authorization"))
+
+        // 空のレスポンスが返された場合は既存ファイルを残さず missingIPA とする。
+        let empty = StreamingStubTransport(replies: [
+            ("/releases/tags/build-42", .init(status: 200, body: release)),
+            ("/releases/assets/2", .init(status: 302, headers: ["Location": "https://objects.example/empty"])),
+        ], payload: Data())
+        do {
+            try await client(empty).downloadIPA(runID: 42, to: file)
+            XCTFail("Empty streamed IPA succeeded")
+        } catch {
+            XCTAssertEqual(error as? BuildClientError, .missingIPA)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    func testPollIntervalAdaptsToProgressAndOperationSpeed() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let running = BuildRun(id: 1, status: "in_progress", conclusion: nil, created: now)
+        XCTAssertEqual(BuildTiming.pollInterval(for: .waiting(since: now)), 5)
+        XCTAssertEqual(BuildTiming.pollInterval(for: .running(running)), 15)
+        XCTAssertEqual(BuildTiming.pollInterval(for: .running(running), isQuickOperation: true), 5)
+        XCTAssertTrue(FeatureImportOperation.add(repository: "r", ref: "", path: "", name: "").isQuickOperation)
+        XCTAssertTrue(FeatureImportOperation.inspect(repository: "r", ref: "", path: "").isQuickOperation)
+        XCTAssertFalse(FeatureImportOperation.migrate(repository: "r", ref: "", path: "", name: "Notes").isQuickOperation)
+        XCTAssertFalse(FeatureImportOperation.connect(name: "Notes").isQuickOperation)
+        XCTAssertFalse(FeatureImportOperation.launch(draft: "").isQuickOperation)
     }
 
     func testAMissingReleaseIsAMissingIPA() async {

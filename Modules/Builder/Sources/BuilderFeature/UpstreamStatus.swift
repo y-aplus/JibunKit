@@ -44,11 +44,14 @@ extension GitHubBuildClient {
     /// are the older ones, and a binary search finds the newest merged one.
     public func upstreamStatus(of upstream: BuildRepository) async throws -> UpstreamStatus {
         struct Commit: Decodable { let sha: String }
-        let commits = try decode([Commit].self, from: try await send(
+        // コミット一覧と最新リリースは独立しているため並列取得する。
+        async let commitsData = send(
             path: "commits", query: [URLQueryItem(name: "sha", value: upstream.branch),
                                      URLQueryItem(name: "per_page", value: String(UpstreamStatus.counted))],
-            in: upstream)).map(\.sha)
-        let release = try await latestRelease(of: upstream)
+            in: upstream)
+        async let latestReleaseTag = latestRelease(of: upstream)
+        let commits = try decode([Commit].self, from: try await commitsData).map(\.sha)
+        let release = try await latestReleaseTag
         guard let newest = commits.first else {
             return UpstreamStatus(upstream: upstream, newCommits: 0, mergedCommit: nil, latestRelease: release)
         }

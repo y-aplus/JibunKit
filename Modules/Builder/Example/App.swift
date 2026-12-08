@@ -4,12 +4,14 @@ import BuilderFeature
 
 @main
 struct BuilderExampleApp: App {
+    private let transport = URLSessionBuildTransport()
+
     var body: some Scene {
         WindowGroup {
             NavigationStack {
                 BuilderRootView(environment: BuilderEnvironment(
                     storage: ExampleStorage(),
-                    transport: URLSessionBuildTransport(),
+                    transport: transport,
                     ipaDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("BuilderExample")))
             }
         }

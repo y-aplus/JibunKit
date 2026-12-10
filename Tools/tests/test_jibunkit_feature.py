@@ -226,6 +226,24 @@ class JibunKitFeatureTests(unittest.TestCase):
     def testSwiftStringEscapesControlCharacters(self):
         self.assertEqual(MODULE.swift_string('a\\b"c\n\t\x01'), '"a\\\\b\\"c\\n\\t\\u{1}"')
 
+    def testHostVersionConstantsMatchWorkflowExpectations(self):
+        project = (ROOT / 'Project.swift').read_text(encoding='utf-8')
+        short_matches = re.findall(r'^let appShortVersion:\s*Plist\.Value\s*=\s*"([^"]+)"\s*$', project, re.MULTILINE)
+        build_matches = re.findall(r'^let appBuildVersion:\s*Plist\.Value\s*=\s*"([^"]+)"\s*$', project, re.MULTILINE)
+        self.assertEqual(len(short_matches), 1)
+        self.assertEqual(len(build_matches), 1)
+        self.assertEqual(project.count('"CFBundleShortVersionString": appShortVersion'), 6)
+        self.assertEqual(project.count('"CFBundleVersion": appBuildVersion'), 6)
+        self.assertIsNone(re.search(r'"CFBundle(?:ShortVersionString|Version)":\s*"', project))
+
+        workflow = (ROOT / '.github/workflows/build-ios.yml').read_text(encoding='utf-8')
+        wf_short = re.findall(r'^\s*EXPECTED_SHORT_VERSION:\s*"([^"]+)"\s*$', workflow, re.MULTILINE)
+        wf_build = re.findall(r'^\s*EXPECTED_BUILD_VERSION:\s*"([^"]+)"\s*$', workflow, re.MULTILINE)
+        self.assertEqual(wf_short, short_matches)
+        self.assertEqual(wf_build, build_matches)
+        self.assertIsNone(re.search(r'Print :CFBundle(?:ShortVersionString|Version).*=\s*[0-9]', workflow))
+        self.assertIsNone(re.search(r'verify-p1-device-ipa\.py.*--(?:version|build)\s+[0-9]', workflow))
+
 
 if __name__ == '__main__':
     unittest.main()

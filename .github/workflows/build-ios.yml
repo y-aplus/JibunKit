@@ -270,6 +270,8 @@ jobs:
     env:
       TUIST_VERSION: "4.207.0"
       TUIST_SHA256: 583fec75cc187bb84a30509ba5afe7455607547be0917fdcf5899a7ef338305e
+      EXPECTED_SHORT_VERSION: "1.2.0"
+      EXPECTED_BUILD_VERSION: "18"
       EVIDENCE_SUFFIX: ${{ matrix.lane == 'generated' && '-generated' || '' }}${{ matrix.ui_shard != 'all' && format('-{0}', matrix.ui_shard) || '' }}
 
     steps:
@@ -836,10 +838,10 @@ jobs:
             "com.jibunkit.app.Widget"
           require_equal "app short version" \
             "$(plist_value "$app/Info.plist" CFBundleShortVersionString)" \
-            "1.2.0"
+            "$EXPECTED_SHORT_VERSION"
           require_equal "app build version" \
             "$(plist_value "$app/Info.plist" CFBundleVersion)" \
-            "18"
+            "$EXPECTED_BUILD_VERSION"
           require_equal "widget short version" \
             "$(plist_value "$widget/Info.plist" CFBundleShortVersionString)" \
             "$(plist_value "$app/Info.plist" CFBundleShortVersionString)"
@@ -1172,8 +1174,8 @@ jobs:
           app="$derived/Build/Products/Release-iphoneos/JibunKit_App.app"
           widget="$app/PlugIns/JibunKitWidget_Extension.appex"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.jibunkit.app
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = 1.2.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 15
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "$EXPECTED_SHORT_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$EXPECTED_BUILD_VERSION"
           entitlements_root="$RUNNER_TEMP/template-check/Derived"
           app_entitlements="$(find "$entitlements_root" -type f -name 'JibunKit-App.entitlements')"
           widget_entitlements="$(find "$entitlements_root" -type f -name 'JibunKitWidget-Extension.entitlements')"
@@ -1195,7 +1197,7 @@ jobs:
           unzip -t "$ipa"
           shasum --algorithm 256 "$ipa"
           if [[ "$CANDIDATE_KIND" == P1 ]]; then
-            python3 Tools/verify-p1-device-ipa.py "$ipa" --version 1.2.0 --build 18 \
+            python3 Tools/verify-p1-device-ipa.py "$ipa" --version "$EXPECTED_SHORT_VERSION" --build "$EXPECTED_BUILD_VERSION" \
               --output artifacts/P1-device-inventory.json
           fi
 

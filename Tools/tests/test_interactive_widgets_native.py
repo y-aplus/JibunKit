@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 
@@ -52,6 +53,24 @@ class InteractiveWidgetsNativeMetadataTests(unittest.TestCase):
         malformed["actions"] = []
         with self.assertRaises(AssertionError):
             CHECKER.assert_owner_metadata(malformed, "A", "malformed actions")
+
+    def test_project_versions_reads_constants_and_rejects_missing_or_duplicate(self):
+        self.assertEqual(CHECKER.project_versions(ROOT / "Project.swift"), ("1.2.0", "18"))
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "Missing.swift"
+            missing.write_text('let other = "1.2.0"\n', encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                CHECKER.project_versions(missing)
+
+            duplicate = Path(temporary) / "Duplicate.swift"
+            duplicate.write_text(
+                'let appShortVersion: Plist.Value = "1.2.0"\n'
+                'let appShortVersion: Plist.Value = "1.2.0"\n'
+                'let appBuildVersion: Plist.Value = "18"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(AssertionError):
+                CHECKER.project_versions(duplicate)
 
 
 if __name__ == "__main__":

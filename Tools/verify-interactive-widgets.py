@@ -14,6 +14,15 @@ import subprocess
 import tempfile
 
 
+def project_versions(project_path):
+    """Read `appShortVersion` and `appBuildVersion` from the host `Project.swift`."""
+    text = Path(project_path).read_text(encoding="utf-8")
+    short_matches = re.findall(r'^let appShortVersion:\s*Plist\.Value\s*=\s*"([^"]+)"\s*$', text, re.MULTILINE)
+    build_matches = re.findall(r'^let appBuildVersion:\s*Plist\.Value\s*=\s*"([^"]+)"\s*$', text, re.MULTILINE)
+    assert len(short_matches) == 1 and len(build_matches) == 1, (short_matches, build_matches)
+    return short_matches[0], build_matches[0]
+
+
 def assert_owner_metadata(metadata, owners, label):
     """Require each fixture owner's complete native surface, without cross-owner leakage."""
     expected = {
@@ -144,7 +153,8 @@ def main():
             compare([widget / "Metadata.appintents/extract.actionsdata"], app / "Metadata.appintents/extract.actionsdata", "widget-host")
             info = plistlib.loads((app / "Info.plist").read_bytes())
             assert info["CFBundleIdentifier"] == "com.jibunkit.app"
-            assert info["CFBundleShortVersionString"] == "0.8.2" and info["CFBundleVersion"] == "12"
+            expected_version, expected_build = project_versions(root / "Project.swift")
+            assert (info["CFBundleShortVersionString"], info["CFBundleVersion"]) == (expected_version, expected_build)
             assert {p.name for p in (app / "PlugIns").glob("*.appex")} == {"JibunKitWidget_Extension.appex", "JibunKitShare_Extension.appex"}
             entitlements = root / "Derived"
             def entitlement(name):

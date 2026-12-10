@@ -1,0 +1,236 @@
+import Foundation
+import XCTest
+@testable import BuilderFeature
+
+private final class NotificationRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    var scheduledDates: [Date] = []
+    var cancelCount = 0
+
+    func recordCancel() { lock.withLock { cancelCount += 1 } }
+    func recordSchedule(_ date: Date) { lock.withLock { scheduledDates.append(date) } }
+}
+
+final class BuilderModelTests: XCTestCase {
+    private let created = ISO8601DateFormatter().date(from: "2026-10-20T07:10:03Z")!
+    private var directory: URL!
+
+    override func setUp() {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("builder-model-\(UUID())", isDirectory: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    @MainActor
+    private func makeModel(
+        state: BuilderState = BuilderState(),
+        token: String? = "secret",
+        transport: any BuildHTTPTransport = StubTransport([]),
+        notifications: BuilderNotifications? = nil,
+        installedBuild: InstalledBuild? = nil
+    ) -> (BuilderModel, MemoryStorage) {
+        let storage = MemoryStorage(state: state, token: token)
+        let environment = BuilderEnvironment(
+            storage: storage,
+            transport: transport,
+            ipaDirectory: directory,
+            notifications: notifications,
+            installedBuild: installedBuild
+        )
+        return (BuilderModel(environment: environment), storage)
+    }
+
+    private func runJSON(id: Int, status: String, conclusion: String?, branch: String = "main", createdAt: Date? = nil) -> String {
+        let conclusion = conclusion.map { "\"\($0)\"" } ?? "null"
+        let createdString = createdAt.map { ISO8601DateFormatter().string(from: $0) } ?? "2026-10-20T07:10:03Z"
+        return """
+        {"id": \(id), "status": "\(status)", "conclusion": \(conclusion), \
+        "created_at": "\(createdString)", "head_branch": "\(branch)", \
+        "html_url": "https://github.com/owner/host/actions/runs/\(id)"}
+        """
+    }
+
+    @MainActor
+    func testSettingsValidationPersistenceAndTokenLifecycle() throws {
+        let (model, storage) = makeModel(token: nil)
+        XCTAssertFalse(model.isConfigured)
+
+        // Invalid repository slug leaves stored state unchanged.
+        model.slug = "not-a-slug"
+        model.saveSettings()
+        XCTAssertTrue(model.isError)
+        XCTAssertNil(storage.state.repository)
+
+        // Invalid upstream slug leaves stored state unchanged.
+        model.slug = "owner/host"
+        model.upstreamSlug = "bad/upstream/extra"
+        model.saveSettings()
+        XCTAssertTrue(model.isError)
+        XCTAssertNil(storage.state.repository)
+
+        // Default upstream normalizes to nil and token whitespace is trimmed.
+        model.upstreamSlug = BuildRepository.defaultUpstream.slug
+        model.branch = "dev"
+        model.tokenInput = "  ghp_testtoken  "
+        model.upstreamStatus = UpstreamStatus(
+            upstream: .defaultUpstream, newCommits: 2, mergedCommit: "abc", latestRelease: "1.2.0")
+        model.newerBuild = BuildRun(id: 99, status: "completed", conclusion: "success", created: created)
+        model.saveSettings()
+
+        XCTAssertFalse(model.isError)
+        XCTAssertTrue(model.hasToken)
+        XCTAssertTrue(model.isConfigured)
+        XCTAssertEqual(model.tokenInput, "")
+        XCTAssertEqual(storage.savedToken, "ghp_testtoken")
+        XCTAssertEqual(storage.state.repository, BuildRepository(owner: "owner", name: "host", branch: "dev"))
+        XCTAssertNil(storage.state.upstream)
+        XCTAssertEqual(model.upstreamSlug, "")
+        XCTAssertNil(model.upstreamStatus)
+        XCTAssertNil(model.newerBuild)
+
+        model.removeToken()
+        XCTAssertFalse(model.isError)
+        XCTAssertFalse(model.hasToken)
+        XCTAssertFalse(model.isConfigured)
+        XCTAssertNil(storage.savedToken)
+    }
+
+    @MainActor
+    func testStartBuildClearsDownloadedIPAsAndSchedulesNotification() async throws {
+        let priorRun = BuildRun(id: 5, status: "completed", conclusion: "success", created: created)
+        let priorFile = BuiltIPA.file(for: priorRun, in: directory)
+        try FileManager.default.createDirectory(at: priorFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("OLD_IPA".utf8).write(to: priorFile)
+
+        let recorder = NotificationRecorder()
+        let notifications = BuilderNotifications(
+            consent: { .allowed },
+            setConsent: { _ in },
+            schedule: { recorder.recordSchedule($0) },
+            cancel: { recorder.recordCancel() }
+        )
+        let state = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            request: BuildRequest(requestedAt: created, run: priorRun)
+        )
+        let transport = StubTransport([("/quick-ipa.yml/dispatches", .init(status: 204))])
+        let (model, storage) = makeModel(state: state, transport: transport, notifications: notifications)
+        XCTAssertEqual(model.ipaURL, priorFile)
+
+        await model.startBuild(notify: true)
+
+        XCTAssertFalse(model.isError)
+        XCTAssertFalse(model.isWorking)
+        XCTAssertNil(model.ipaURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        XCTAssertEqual(recorder.cancelCount, 1)
+        XCTAssertEqual(recorder.scheduledDates.count, 1)
+        let requestedAt = try XCTUnwrap(storage.state.request?.requestedAt)
+        XCTAssertNil(storage.state.request?.run)
+        XCTAssertEqual(model.progress, .waiting(since: requestedAt))
+        XCTAssertEqual(recorder.scheduledDates[0].timeIntervalSince(requestedAt), BuildTiming.expectedDuration, accuracy: 0.01)
+    }
+
+    @MainActor
+    func testRefreshPopulatesSectionsInParallelAndUseNewerBuildReplacesRequest() async throws {
+        let running = BuildRun(id: 20, status: "in_progress", conclusion: nil, created: created)
+        let state = BuilderState(
+            repository: .defaultUpstream,
+            request: BuildRequest(requestedAt: created, run: running)
+        )
+        let importsJSON = """
+        {"schema": 1, "features": {
+          "Notes": {"repository": "https://github.com/someone/notes", "ref": "HEAD", "commit": "1234567890", "path": ""}
+        }}
+        """
+        let releasesJSON = """
+        [{"tag_name": "build-25", "prerelease": true, "assets": [{"name": "JibunKit.ipa"}]}]
+        """
+        let transport = StubTransport([
+            ("/actions/runs/20", .init(status: 200, body: runJSON(id: 20, status: "completed", conclusion: "success"))),
+            ("/contents/JibunKitImports.json", .init(status: 200, body: importsJSON)),
+            ("/contents/Modules?ref=main", .init(status: 200, body: #"[{"name": "DraftApp", "type": "dir"}]"#)),
+            ("/contents/Modules/DraftApp/JibunKitFeature.json", .init(status: 200, body: #"{"schema": 1, "id": "draftapp", "draft": true}"#)),
+            ("/releases?per_page=30", .init(status: 200, body: releasesJSON)),
+            ("/actions/runs/25", .init(status: 200, body: runJSON(id: 25, status: "completed", conclusion: "success"))),
+        ])
+        let (model, storage) = makeModel(
+            state: state,
+            transport: transport,
+            installedBuild: InstalledBuild(runID: 10, commit: "old")
+        )
+        XCTAssertFalse(model.comparesWithUpstream)
+
+        await model.refresh()
+
+        XCTAssertFalse(model.isError)
+        XCTAssertEqual(model.progress, .finished(BuildRun(
+            id: 20, status: "completed", conclusion: "success", createdAt: created,
+            htmlURL: URL(string: "https://github.com/owner/host/actions/runs/20")!)))
+        XCTAssertEqual(model.imported.map(\.name), ["Notes"])
+        XCTAssertEqual(model.drafts, [DraftFeature(name: "DraftApp")])
+        XCTAssertEqual(model.newerBuild?.id, 25)
+        XCTAssertTrue(model.canUseNewerBuild)
+
+        model.useNewerBuild()
+        XCTAssertEqual(storage.state.request?.run?.id, 25)
+        XCTAssertFalse(model.canUseNewerBuild)
+        XCTAssertNil(model.message)
+    }
+
+    @MainActor
+    func testImportLifecycleReloadsOnCompletionAndDownloadIPASavesFile() async throws {
+        let state = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            request: BuildRequest(
+                requestedAt: created,
+                run: BuildRun(id: 30, status: "completed", conclusion: "success", created: created)
+            )
+        )
+        let log = [
+            "2026-10-20T07:11:00.0000000Z === JibunKit import report ===",
+            "2026-10-20T07:11:00.0000001Z All mini apps launched",
+            "2026-10-20T07:11:00.0000002Z === end of report ===",
+        ].joined(separator: "\n")
+        let now = Date()
+        let transport = StubTransport([
+            ("/smoke-test.yml/dispatches", .init(status: 204)),
+            ("/smoke-test.yml/runs?", .init(status: 200, body: """
+                {"workflow_runs": [\(runJSON(id: 77, status: "completed", conclusion: "success", createdAt: now))]}
+                """)),
+            ("/actions/runs/77/jobs", .init(status: 200, body: #"{"jobs": [{"id": 701, "conclusion": "success"}]}"#)),
+            ("/actions/jobs/701/logs", .init(status: 200, body: log)),
+            ("/contents/JibunKitImports.json", .init(status: 404)),
+            ("/contents/Modules?ref=main", .init(status: 404)),
+            ("/releases/tags/launch-77", .init(status: 200, body: """
+                {"assets": [{"name": "home.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/9"}]}
+                """)),
+            ("/releases/assets/9", .init(status: 200, body: "IMG")),
+            ("/releases/tags/build-30", .init(status: 200, body: """
+                {"assets": [{"name": "JibunKit.ipa", "url": "https://api.github.com/repos/owner/host/releases/assets/10"}]}
+                """)),
+            ("/releases/assets/10", .init(status: 200, body: "NEW_IPA")),
+        ])
+        let (model, _) = makeModel(state: state, transport: transport)
+        model.screenshots = [LaunchScreenshot(name: "stale", data: Data("OLD".utf8))]
+
+        await model.startImport(.launch(draft: ""))
+        XCTAssertTrue(model.screenshots.isEmpty)
+        XCTAssertEqual(model.importProgress, .waiting(since: model.state.importRequest!.requestedAt))
+        XCTAssertTrue(model.isImporting)
+        XCTAssertFalse(model.canImport)
+
+        await model.refreshImport()
+        XCTAssertFalse(model.isImporting)
+        XCTAssertEqual(model.state.importRequest?.run?.id, 77)
+        XCTAssertEqual(model.state.importRequest?.report, "All mini apps launched")
+        XCTAssertEqual(model.screenshots, [LaunchScreenshot(name: "home", data: Data("IMG".utf8))])
+
+        await model.downloadIPA()
+        let file = try XCTUnwrap(model.ipaURL)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "NEW_IPA")
+        XCTAssertNil(model.message)
+    }
+}

@@ -18,21 +18,53 @@ struct GetBuiltIPAIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
-        // Shortcuts may cold-launch the app without opening Build.
-        guard MiniAppRegistry.management.isEnabled(BuilderMiniApp.id) else { throw BuilderUnavailable() }
-        let file = try await MiniAppRestoreCoordinator.shared.withStoreAccess(for: BuilderMiniApp.id) {
-            try await BuiltIPA.latest(storage: BuilderMiniApp.storage, transport: BuilderMiniApp.transport,
-                                      ipaDirectory: BuilderMiniApp.ipaDirectory)
+        do {
+            // Shortcuts may cold-launch the app without opening Build.
+            guard MiniAppRegistry.management.isEnabled(BuilderMiniApp.id) else {
+                throw BuiltIPAIntentError(
+                    message: String(localized: "Build is turned off or removed. Turn it on again in Manage Mini Apps.",
+                                    bundle: BuilderResources.bundle))
+            }
+            let file = try await MiniAppRestoreCoordinator.shared.withStoreAccess(for: BuilderMiniApp.id) {
+                try await BuiltIPA.latest(storage: BuilderMiniApp.storage, transport: BuilderMiniApp.transport,
+                                          ipaDirectory: BuilderMiniApp.ipaDirectory)
+            }
+            // Pass a file URL rather than loading the entire IPA into memory and XPC payload;
+            // larger IPAs exceed inline IntentFile(data:) limits and fail with an unknown error.
+            return .result(value: IntentFile(fileURL: file, filename: GitHubBuildClient.ipaName,
+                                             type: UTType(filenameExtension: "ipa")))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as BuiltIPAIntentError {
+            throw error
+        } catch {
+            throw BuiltIPAIntentError(message: Self.errorMessage(for: error))
         }
-        // Pass the bytes, so Shortcuts need not read this app's temporary directory.
-        return .result(value: IntentFile(data: try Data(contentsOf: file), filename: GitHubBuildClient.ipaName,
-                                         type: UTType(filenameExtension: "ipa")))
+    }
+
+    private static func errorMessage(for error: Error) -> String {
+        if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {
+            return description
+        }
+        if let failure = error as? MiniAppKeychain.Failure {
+            return "Keychain error (OSStatus \(failure.status))"
+        }
+        if let groupError = error as? SharedGroupResolutionError {
+            return String(describing: groupError)
+        }
+        return error.localizedDescription
     }
 }
 
-private struct BuilderUnavailable: LocalizedError {
-    var errorDescription: String? {
-        String(localized: "Build is turned off or removed. Turn it on again in Manage Mini Apps.", bundle: BuilderResources.bundle)
+/// Wraps thrown errors as `CustomLocalizedStringResourceConvertible` so Shortcuts
+/// displays the actual error description instead of a generic "unknown error".
+private struct BuiltIPAIntentError: Error, CustomLocalizedStringResourceConvertible, LocalizedError, Sendable {
+    let message: String
+
+    var localizedStringResource: LocalizedStringResource {
+        "\(message)"
     }
+
+    var errorDescription: String? { message }
 }
 #endif

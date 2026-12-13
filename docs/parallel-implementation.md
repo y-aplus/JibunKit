@@ -1,7 +1,44 @@
 # 大きなCI境界での並列実装
 
-更新日: 2026-09-19。[Issue #5の優先順位](implementation-priorities.md)と[CI境界の手順](ci-boundaries.md)を適用する。
-P0/P1/P2の採用範囲は1.0基準を満たし、1.0.0候補は最終公開承認済み・出荷照合中である。P0/P1の版・source・実機記述は完了当時の履歴として保持する。現在の公開状態は[status](status.md)を参照する。以下は今後の境界にも適用する共通運用であり、空き枠を新規作業で埋める指示ではない。
+更新日: 2026-12-13。現在の公開状態は[status](status.md)、post-1.2 のマイルストーン計画は[roadmap](roadmap.md)（機械可読正本: [delivery/roadmap.json](delivery/roadmap.json)）を参照する。
+
+## Antigravity 自律パイプライン（2026-12〜）
+
+post-1.2 の開発では、従来の `codex exec` 多レーン構成に代わり、**PM セッション + 隔離 `git worktree` + ヘッドレス Antigravity ワーカー**による自律パイプラインを採用する。
+
+### 構成と実行経路
+
+- **ディスパッチャ**: `python3 Tools/dispatch-worker.py` が GitHub Issues キューの確認とワーカー起動を担う。
+  - `--check-queue` および `--auto-next`（`auto:ready` が 0 件のとき）は LLM を呼ばず即座に終了する（トークン消費ゼロ）。
+  - 対象 Issue がある場合、`~/.cache/jibunkit-worktrees/` 配下に専用 `git worktree` を作成し、`agy --model gemini-4-neon-high --dangerously-skip-permissions --output-format json --print=<prompt>` を非対話実行する。
+- **手順書とガードレール**:
+  - 実装ワーカーは `.agents/skills/jibunkit-auto-wave/SKILL.md` に従う。
+  - 実機確認後のクローズ・クラッシュ解析は `.agents/skills/jibunkit-device-closeout/SKILL.md` に従う。
+  - `.agents/hooks.json`（`PreToolUse` / `pre_command_gate.py`）は `git push`（一時ブランチ削除を除く）や `build-ipa.py` 実行前に `check-doc-links.py`、`check-localization.py`、`jibunkit-feature.py sync --check` を強制検査し、失敗時は実行を拒否する。
+
+### 親レビュー省略とワーカー自己検証の境界
+
+- 既定では親 PM セッションによるコード差分レビューを行わない。その代わり、ワーカー自身が実装・テスト・自己レビュー・ローカル高速ゲート・クラウド compile/Simulator 検証までを完遂し、検証済みコミットのみを `main` へ統合する。
+- [CI境界の手順](ci-boundaries.md)の安全規則はそのまま適用する:
+  - クラウド CI は 30 分目標に収め、モデルによる busy-poll や `gh run watch` の反復を行わない。
+  - 同一受入条件で最大 3 回失敗した場合は再試行を止め、原因と観測をまとめて `auto:blocked` へ移行する。
+  - 永続識別子・互換性契約（[compatibility](compatibility.md)）の変更や有料署名判断が必要な場合も実装を進めず `auto:blocked` とする。
+
+### GitHub Issue ラベル状態遷移と一括実機バッチ
+
+1. `auto:ready`: 自律実装の承認済みキュー。
+2. `auto:in-progress`: ワーカーが着手中。
+3. `device:pending`: コード・自動試験・クラウド compile/Simulator 検証が完了し、次の一括実機確認待ち。
+4. `device:verified`: 実機確認（iPhone）が完了し、検証記録・台帳の更新およびリリース準備が可能。
+5. `auto:blocked`: オーナーの仕様/署名判断待ち、または 3 回失敗による切り分け停止。
+
+実機確認はコミットごとに依頼せず、`device:pending` がまとまったマイルストーン候補時点で `python3 Tools/build-ipa.py`（または `Modules/Builder`）により候補 IPA を作成し、3〜5 項目の簡潔な実機チェックリストで一括検証する。
+
+---
+
+## 履歴: 2026-09 P0/P1/P2 期の並列実装運用
+
+以下は 2026-09-19 時点の記録として保持する。[Issue #5の優先順位](implementation-priorities.md)と[CI境界の手順](ci-boundaries.md)を適用していた当時の運用であり、P0/P1/P2 の採用範囲は 1.0 基準を満たして公開済み（版・source・実機記述は完了当時の履歴）。現在の公開状態は[status](status.md)を参照する。以下は過去の境界運用と共通原則の記録であり、空き枠を新規作業で埋める指示ではない。
 
 ## 分担と提出の単位
 

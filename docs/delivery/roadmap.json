@@ -1,0 +1,583 @@
+{
+  "schema": 1,
+  "updated": "2026-12-13",
+  "status_document": "docs/status.md",
+  "v1_plan": "docs/delivery/plan.json",
+  "coexistence_ledger": "docs/coexistence-ledger.md",
+  "compatibility_policy": "docs/compatibility.md",
+  "evidence_kinds": [
+    "unit",
+    "simulator",
+    "inspection",
+    "device"
+  ],
+  "milestones": {
+    "1.3.0": {
+      "title": "Self-Hosted Builder, Cloud Diagnostics, and Post-1.2 Stabilization",
+      "status": "in-progress",
+      "theme": "Consolidate unreleased Builder, diagnostics, external Feature tooling, and foreground BLE/Location fixes into a device-verified release.",
+      "units": [
+        "R13-1",
+        "R13-2",
+        "R13-3",
+        "R13-4",
+        "R13-5"
+      ],
+      "device_batch_checklist": [
+        "Open Build mini app on iPhone: verify newer-build detection banner from JibunKitBuildRunID/JibunKitBuildCommit, tap Use This Build, and install/update IPA via SideStore shortcut or share sheet.",
+        "Build with exclude_features (via Build -> Apps & Features or Tools/build-ipa.py --exclude) and verify excluded Feature is omitted while remaining Features retain data.",
+        "Exercise foreground-only BLE Feature in a host without UIBackgroundModes bluetooth-central (Issue #24): confirm no CBCentralManager crash and normal foreground scan/connect.",
+        "Exercise MiniAppLocationService one-time fix, significant-change monitoring, and visit monitoring (Issue #20): confirm delivery, persisted reconnection on relaunch, and cleanup on disable/consent revoke.",
+        "Inspect Manage Mini Apps -> Crash Reports (MetricKit UI) and verify bundled Counter/Reminder English/Japanese localization."
+      ]
+    },
+    "1.4.0": {
+      "title": "Derived-Host Upstream Auto-Sync & App Migration Maturity",
+      "status": "planned",
+      "theme": "Automate derived-host upstream merges and deepen mechanical app migration and Simulator diagnostics.",
+      "units": [
+        "R14-1",
+        "R14-2",
+        "R14-3"
+      ]
+    },
+    "1.5.0": {
+      "title": "Demand-Driven Coexistence Surface Expansion",
+      "status": "planned",
+      "theme": "Expand shared coexistence helpers and surface guides strictly in response to real derived-host Feature demand reported through AGENTS.md Issues.",
+      "units": [
+        "R15-1",
+        "R15-2",
+        "R15-3",
+        "R15-4",
+        "R15-5"
+      ]
+    },
+    "2.0.0": {
+      "title": "Next-Generation iOS/Xcode Baseline & Feature Manifest Stabilization",
+      "status": "planned",
+      "theme": "Advance the toolchain and SDK baseline, re-evaluate v1.0 approved-unverified OS APIs, and stabilize the JibunKitFeature.json contract while preserving persisted identities.",
+      "units": [
+        "R20-1",
+        "R20-2",
+        "R20-3"
+      ]
+    }
+  },
+  "units": [
+    {
+      "id": "R13-1",
+      "milestone": "1.3.0",
+      "state": "implemented-pending-device",
+      "title": "Post-1.2 Builder, Diagnostics, and External Feature Tooling",
+      "summary": "Consolidates Modules/Builder, Tools/build-ipa.py, Tools/compile-check.py, smoke-test.yml Launch check, MetricKit Crash Reports + Tools/symbolicate-crash.py, jibunkit-feature.py add/update/remove/inspect/migrate + draft workflows, AGENTS.md, localized bundled Counter/Reminder, and build-time feature selection (exclude_features).",
+      "issues": [],
+      "ledger_refs": [
+        "D20",
+        "D38"
+      ],
+      "criteria": [
+        {
+          "id": "R13-1.unit",
+          "description": "Python tooling unittest suite and Modules/Builder Swift tests pass without failures.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R13-1.simulator",
+          "description": "Launch check (smoke-test.yml) boots every bundled and Module mini app in the iOS Simulator and captures screenshots without crashes.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R13-1.inspection",
+          "description": "Doc links, localization tables, feature sync/check, and release notes align across current documents.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R13-1.device",
+          "description": "Candidate IPA verifies Builder end-to-end build/download/install, exclude_features selection, MetricKit Crash Reports screen, and Counter/Reminder localization on a physical iPhone.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R13-2",
+      "milestone": "1.3.0",
+      "state": "implemented-pending-device",
+      "title": "Builder Foreground Newer-Build Detection",
+      "summary": "Records JibunKitBuildRunID and JibunKitBuildCommit in IPA Info.plist and checks for newer published builds on screen open in Modules/Builder (commit 98e57a0). Background polling/prefetch (Step 3) is intentionally not adopted to keep Builder zero-capability and zero-background-mode.",
+      "issues": [
+        19
+      ],
+      "ledger_refs": [
+        "D20"
+      ],
+      "criteria": [
+        {
+          "id": "R13-2.unit",
+          "description": "InstalledBuildTests and BuilderModelTests verify Info.plist run ID parsing, newer-build selection, and Use This Build state updates.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R13-2.inspection",
+          "description": "Modules/Builder/README.md and Issue #19 record the adopted foreground-only scope and zero-background-mode boundary.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R13-2.device",
+          "description": "Installed candidate IPA detects a newer branch build when Build opens and passes it to Install with SideStore / Download the IPA.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R13-3",
+      "milestone": "1.3.0",
+      "state": "implemented-pending-device",
+      "title": "Location One-Time Fix, Significant-Change, and Visit Monitoring",
+      "summary": "Adds requestLocation(desiredAccuracy:), startMonitoring(.significantChanges), and startMonitoring(.visits) to MiniAppLocationService with shared persisted reconnection and owner-scoped cleanup (commit a1ad517).",
+      "issues": [
+        20
+      ],
+      "ledger_refs": [
+        "D25"
+      ],
+      "criteria": [
+        {
+          "id": "R13-3.unit",
+          "description": "Core unit tests verify one-time fix isolation, shared monitor ref-counting, persisted reconnection, and stop on removal or consent revocation.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R13-3.inspection",
+          "description": "Location guide and coexistence ledger record the new APIs and distinguish unit evidence from live OS relaunch delivery.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R13-3.device",
+          "description": "Candidate device check verifies foreground one-time location fix and significant-change/visit monitor registration and cleanup on iPhone.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R13-4",
+      "milestone": "1.3.0",
+      "state": "implemented-pending-device",
+      "title": "Foreground-Only Bluetooth Service Without bluetooth-central",
+      "summary": "Passes CBCentralManagerOptionRestoreIdentifierKey only when Info.plist declares bluetooth-central in UIBackgroundModes, preventing NSInternalInconsistencyException crashes for foreground-only BLE Features (commit c948ff4).",
+      "issues": [
+        24
+      ],
+      "ledger_refs": [
+        "D24"
+      ],
+      "criteria": [
+        {
+          "id": "R13-4.unit",
+          "description": "Core unit tests verify supportsStateRestoration == false and non-restoring central creation when bluetooth-central is absent.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R13-4.inspection",
+          "description": "Bluetooth guide and coexistence ledger document foreground-only vs. background-restoration requirements consistently.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R13-4.device",
+          "description": "Foreground BLE scan/connect succeeds on physical iPhone in a host build without UIBackgroundModes bluetooth-central.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R13-5",
+      "milestone": "1.3.0",
+      "state": "complete",
+      "title": "Autonomous Wave Pipeline and Guardrail Foundation",
+      "summary": "Introduces .agents/ skills and PreToolUse pre-push gate, Tools/dispatch-worker.py headless worker dispatcher, post-1.2 roadmap artifacts, and GitHub Issue label workflow.",
+      "issues": [],
+      "ledger_refs": [],
+      "criteria": [
+        {
+          "id": "R13-5.unit",
+          "description": "Tools/tests/test_automation_pipeline.py verifies roadmap schema, hook allow/deny behavior, and dispatch-worker queue and command construction.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R13-5.inspection",
+          "description": "All doc links, localization, feature sync/check, and v1.0 delivery plan validation pass without modifying docs/delivery/plan.json.",
+          "kinds": [
+            "inspection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R14-1",
+      "milestone": "1.4.0",
+      "state": "planned",
+      "title": "Derived-Host Upstream Auto-Sync Workflow",
+      "summary": "Adds a reusable sync-upstream.yml workflow and CLI/Builder trigger so derived hosts can merge y-aplus/JibunKit main and run sync --check, compile-check, and smoke-test automatically without manual PC merges.",
+      "issues": [],
+      "ledger_refs": [
+        "D20"
+      ],
+      "criteria": [
+        {
+          "id": "R14-1.unit",
+          "description": "Unit tests validate merge-conflict detection, dry-run planning, and report formatting.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R14-1.simulator",
+          "description": "End-to-end derived-host test merges an upstream commit and passes sync --check, compile-check, and smoke-test.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R14-1.device",
+          "description": "Builder triggers upstream sync from iPhone and reports clean merge or conflict guidance.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R14-2",
+      "milestone": "1.4.0",
+      "state": "planned",
+      "title": "Expanded Inspect & Migrate Mechanical Rewrites",
+      "summary": "Extends jibunkit-feature.py inspect and migrate for real iOS apps: SwiftData/CoreData store placement via MiniAppFiles, Widget product splitting, and App Intents package wiring.",
+      "issues": [],
+      "ledger_refs": [
+        "D06",
+        "D26",
+        "D27"
+      ],
+      "criteria": [
+        {
+          "id": "R14-2.unit",
+          "description": "Fixture-based unittest suite covers SwiftData/CoreData store diagnostics, Widget product splitting, and AppIntentsPackage wiring.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R14-2.simulator",
+          "description": "Migrated sample apps compile and launch cleanly via compile-check and smoke-test workflows.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R14-2.inspection",
+          "description": "docs/mini-apps.md documents supported mechanical rewrites and remaining manual steps.",
+          "kinds": [
+            "inspection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R14-3",
+      "milestone": "1.4.0",
+      "state": "planned",
+      "title": "Enhanced Simulator Launch Check Diagnostics",
+      "summary": "Expands smoke-test.yml with light/dark appearance and en/ja localization snapshot matrix plus launch hang detection.",
+      "issues": [],
+      "ledger_refs": [
+        "D03",
+        "D38"
+      ],
+      "criteria": [
+        {
+          "id": "R14-3.unit",
+          "description": "Tools/tests/test_smoke_test.py covers appearance/locale matrix arguments and hang-timeout reporting.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R14-3.simulator",
+          "description": "smoke-test.yml produces labeled light/dark and en/ja screenshots and flags hung mini-app launches within the 30-minute CI target.",
+          "kinds": [
+            "simulator"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-1",
+      "milestone": "1.5.0",
+      "state": "candidate-demand-driven",
+      "title": "Multi-Process SQLite/SwiftData Access Helpers",
+      "summary": "App + Widget/Extension multi-process SQLite/SwiftData coordination helpers using MiniAppFiles, added when real derived-host Features require concurrent extension writes.",
+      "issues": [],
+      "ledger_refs": [
+        "D06",
+        "D07"
+      ],
+      "criteria": [
+        {
+          "id": "R15-1.unit",
+          "description": "Unit tests verify WAL/file-coordination locking, owner isolation, and restore-time rejection across owners.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-1.simulator",
+          "description": "Cross-process probe verifies App and Widget/Extension store coordination without cross-owner corruption.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R15-1.device",
+          "description": "Batched device check verifies Widget/App concurrent persistence under real iOS Data Protection.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-2",
+      "milestone": "1.5.0",
+      "state": "candidate-demand-driven",
+      "title": "Shared CMMotionManager Coordinator",
+      "summary": "Optional shared CMMotionManager arbitration layer if concurrent raw-sensor Features in a derived host observe update-rate degradation.",
+      "issues": [],
+      "ledger_refs": [
+        "D42"
+      ],
+      "criteria": [
+        {
+          "id": "R15-2.inspection",
+          "description": "Documented comparative measurement confirming raw-sensor rate contention between two Features.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R15-2.unit",
+          "description": "Owner-scoped start/stop, consent, and runtime shutdown release tests pass.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-2.device",
+          "description": "Two concurrent raw-sensor Features verify expected delivery cadence and one-owner stop isolation on iPhone.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-3",
+      "milestone": "1.5.0",
+      "state": "candidate-demand-driven",
+      "title": "FoundationModels Rate-Limit Arbitration",
+      "summary": "Cooperative quota arbitration for Apple FoundationModels only if app-wide rate-limit contention across Features is observed in practice.",
+      "issues": [],
+      "ledger_refs": [
+        "D41"
+      ],
+      "criteria": [
+        {
+          "id": "R15-3.inspection",
+          "description": "Confirmed observation of app-scoped rateLimited contention between independent Features.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R15-3.unit",
+          "description": "Owner fairness, cancellation, and shutdown release unit tests pass.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-3.device",
+          "description": "On-device check verifies graceful back-pressure without starving unrelated Features.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-4",
+      "milestone": "1.5.0",
+      "state": "candidate-demand-driven",
+      "title": "Focus Filter Stale-Feature Cleanup",
+      "summary": "Cleans or reconciles persisted Show Mini Apps Focus filter selections that reference Features removed or excluded from the host build.",
+      "issues": [],
+      "ledger_refs": [
+        "D39"
+      ],
+      "criteria": [
+        {
+          "id": "R15-4.unit",
+          "description": "Unit tests verify persisted Focus filter pruning without disturbing active Feature selections.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-4.device",
+          "description": "Device check confirms Focus filter list and badge totals stay consistent after excluding or removing a Feature.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-5",
+      "milestone": "1.5.0",
+      "state": "candidate-demand-driven",
+      "title": "HealthKit, MapKit, and PhotosUI Integration Guides",
+      "summary": "Focused coexistence guides and consent patterns for HealthKit, MapKit, and PhotosUI based on derived-host Feature usage.",
+      "issues": [],
+      "ledger_refs": [
+        "D19"
+      ],
+      "criteria": [
+        {
+          "id": "R15-5.inspection",
+          "description": "Focused guides under docs/guides/ document consent ordering, Info.plist/entitlements, macOS compilation boundaries, and link checks pass.",
+          "kinds": [
+            "inspection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R20-1",
+      "milestone": "2.0.0",
+      "state": "planned",
+      "title": "Next-Generation iOS/Xcode/Swift Baseline Update",
+      "summary": "Updates CI, Tuist, and package baselines to the next major Xcode, iOS 27+ SDK, and Swift 6.4+ toolchain while preserving all persisted identities defined in docs/compatibility.md.",
+      "issues": [],
+      "ledger_refs": [
+        "D20"
+      ],
+      "criteria": [
+        {
+          "id": "R20-1.unit",
+          "description": "All root and Module Swift packages and Python tooling tests pass on the updated toolchain.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R20-1.simulator",
+          "description": "Full normal and generated host builds, Simulator UI tests, and Launch check succeed on the new Xcode/iOS SDK.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R20-1.device",
+          "description": "Upgrade-in-place IPA install on iPhone preserves Counter, Reminder, and Builder persisted identities and data.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R20-2",
+      "milestone": "2.0.0",
+      "state": "planned",
+      "title": "Re-Evaluate v1.0 Approved-Unverified OS APIs",
+      "summary": "Re-tests v1.0 approved-unverified surfaces (including BGContinuedProcessingTask submission/execution, background task launch, and location/AR OS conditions) on updated iOS SDK and hardware.",
+      "issues": [],
+      "ledger_refs": [
+        "D15",
+        "D17",
+        "D23",
+        "D25"
+      ],
+      "criteria": [
+        {
+          "id": "R20-2.simulator",
+          "description": "Updated native surface diagnostics run on the new iOS SDK and record observed behavior without broadening claims.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R20-2.device",
+          "description": "Physical-device re-evaluation records concrete pass/limit outcomes in docs/verification/ and updates docs/coexistence-ledger.md.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R20-3",
+      "milestone": "2.0.0",
+      "state": "planned",
+      "title": "Stabilize JibunKitFeature.json Contract",
+      "summary": "Formalizes a versioned JibunKitFeature.json schema and migration diagnostics while maintaining strict backward compatibility for persisted Feature IDs, storage namespaces, and backup schemas.",
+      "issues": [],
+      "ledger_refs": [
+        "D20"
+      ],
+      "criteria": [
+        {
+          "id": "R20-3.unit",
+          "description": "Manifest validation tests cover current and legacy feature manifests, collision detection, and clear diagnostics.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R20-3.inspection",
+          "description": "docs/mini-apps.md and docs/compatibility.md publish the stabilized schema and upgrade guarantee.",
+          "kinds": [
+            "inspection"
+          ]
+        }
+      ]
+    }
+  ]
+}

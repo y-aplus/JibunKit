@@ -56,6 +56,7 @@ These are cooperative APIs, not a security sandbox for arbitrary Swift code. A f
 - [Adding a feature](docs/mini-apps.md) — package, definition, registration, ownership, and validation.
 - [Build, sign, and install](docs/build.md) — local Xcode/Tuist and GitHub Actions paths.
 - [Current status](docs/status.md) — stable release, verified boundaries and explicitly unobserved conditions.
+- [Roadmap](docs/roadmap.md) — post-1.2 milestones, demand-driven scope, and device verification batches.
 - [Feature guides](docs/guides/) — focused integration contracts for Apple system surfaces.
 - [Compatibility](docs/compatibility.md) — public API and persisted identity rules.
 - [Updating a customized checkout](docs/updating.md) — keeping personal features separate from upstream changes.

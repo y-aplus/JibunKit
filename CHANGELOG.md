@@ -261,14 +261,20 @@
 
 - App Shortcutからの加算が整数範囲を超える場合、processを停止せず保存値を維持してerrorを返すようにした。
 
-[Unreleased]: https://github.com/y-aplus/JibunKit/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/y-aplus/JibunKit/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.2.0
 [1.1.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.1.0
-[0.3.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.3.0
-[0.2.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.2.0
-[0.1.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.1.0
-
+[1.0.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.0.0
+[0.8.5]: https://github.com/y-aplus/JibunKit/releases/tag/0.8.5
+[0.8.4]: https://github.com/y-aplus/JibunKit/releases/tag/0.8.4
+[0.8.3]: https://github.com/y-aplus/JibunKit/releases/tag/0.8.3
+[0.8.2]: https://github.com/y-aplus/JibunKit/releases/tag/0.8.2
+[0.8.1]: https://github.com/y-aplus/JibunKit/releases/tag/0.8.1
+[0.8.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.8.0
+[0.7.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.7.0
 [0.6.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.6.0
 [0.5.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.5.0
 [0.4.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.4.0
-
-[0.7.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.7.0
+[0.3.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.3.0
+[0.2.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.2.0
+[0.1.0]: https://github.com/y-aplus/JibunKit/releases/tag/0.1.0

@@ -37,34 +37,117 @@ public struct ModuleFeature: Sendable {
 }
 
 extension ModuleFeatures {
+    /// Comma-separated Feature IDs passed via `TUIST_EXCLUDED_FEATURES`
+    /// to omit from this build.
+    public static var excludedIDs: Set<String> {
+        let raw = Environment.excludedFeatures.getString(default: "")
+        return Set(raw.split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }.filter { !$0.isEmpty })
+    }
+
+    /// Module Features included in the current build after applying `excludedIDs`.
+    public static var included: [ModuleFeature] {
+        let excluded = excludedIDs
+        guard !excluded.isEmpty else { return all }
+        return all.filter { !excluded.contains($0.id.lowercased()) }
+    }
+
     public static var packages: [Package] {
-        all.map { .package(path: .relativeToManifest($0.path)) }
+        included.map { .package(path: .relativeToManifest($0.path)) }
     }
 
     public static var appDependencies: [TargetDependency] {
-        all.flatMap { $0.products.map { .package(product: $0) } }
+        included.flatMap { $0.products.map { .package(product: $0) } }
     }
 
     public static var appSources: [SourceFileGlob] {
-        all.flatMap { feature in feature.sources.map { .glob(.relativeToManifest("\(feature.path)/\($0)")) } }
+        included.flatMap { feature in feature.sources.map { .glob(.relativeToManifest("\(feature.path)/\($0)")) } }
     }
 
     public static var widgetDependencies: [TargetDependency] {
-        all.flatMap { $0.widgetProducts.map { .package(product: $0) } }
+        included.flatMap { $0.widgetProducts.map { .package(product: $0) } }
     }
 
     public static var widgetSources: [SourceFileGlob] {
-        all.flatMap { feature in feature.widgetSources.map { .glob(.relativeToManifest("\(feature.path)/\($0)")) } }
+        included.flatMap { feature in feature.widgetSources.map { .glob(.relativeToManifest("\(feature.path)/\($0)")) } }
     }
 
-    public static var appRequirements: [FeatureBuildRequirement] { all.compactMap(\.app) }
-    public static var widgetRequirements: [FeatureBuildRequirement] { all.compactMap(\.widget) }
-    public static var appShortcuts: [FeatureAppShortcuts] { all.compactMap(\.appShortcuts) }
+    public static var appRequirements: [FeatureBuildRequirement] { included.compactMap(\.app) }
+    public static var widgetRequirements: [FeatureBuildRequirement] { included.compactMap(\.widget) }
+    public static var appShortcuts: [FeatureAppShortcuts] { included.compactMap(\.appShortcuts) }
+
+    /// Whether the host widget extension has at least one widget to ship.
+    public static var hasWidgets: Bool {
+        !excludedIDs.contains("counter") || !included.flatMap(\.widgets).isEmpty
+    }
+
+    /// Applies `excludedIDs` for bundled sample Features (`counter`, `reminder`)
+    /// to the host app and widget targets without altering the manifest layout.
+    public static func applyingBundledExclusions(to project: Project) -> Project {
+        var updated = project
+        updated.targets = applyingBundledExclusions(to: project.targets)
+        return updated
+    }
+
+    public static func applyingBundledExclusions(to targets: [Target]) -> [Target] {
+        let excluded = excludedIDs
+        let excludeCounter = excluded.contains("counter")
+        let excludeReminder = excluded.contains("reminder")
+        guard excludeCounter || excludeReminder else { return targets }
+
+        let includeWidgetExtension = hasWidgets
+        return targets.compactMap { target in
+            var updated = target
+            switch target.name {
+            case "JibunKit-App":
+                var dropped: [TargetDependency] = []
+                if excludeCounter {
+                    dropped += [.package(product: "CounterFeature"), .package(product: "CounterIntegration")]
+                    updated.settings = appendingCompilationCondition("JIBUNKIT_EXCLUDE_COUNTER", to: updated.settings)
+                }
+                if excludeReminder {
+                    dropped += [.package(product: "ReminderFeature"), .package(product: "ReminderIntegration")]
+                    updated.settings = appendingCompilationCondition("JIBUNKIT_EXCLUDE_REMINDER", to: updated.settings)
+                }
+                if !includeWidgetExtension {
+                    dropped.append(.target(name: "JibunKitWidget-Extension"))
+                }
+                updated.dependencies.removeAll { dropped.contains($0) }
+                return updated
+            case "JibunKitWidget-Extension":
+                guard includeWidgetExtension else { return nil }
+                if excludeCounter {
+                    updated.dependencies.removeAll { $0 == .package(product: "CounterFeature") }
+                    updated.settings = appendingCompilationCondition("JIBUNKIT_EXCLUDE_COUNTER", to: updated.settings)
+                }
+                return updated
+            default:
+                return updated
+            }
+        }
+    }
+
+    private static func appendingCompilationCondition(_ condition: String, to settings: Settings?) -> Settings {
+        var updated = settings ?? .settings()
+        switch updated.base["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] {
+        case .array(var values):
+            if !values.contains(condition) { values.append(condition) }
+            updated.base["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = .array(values)
+        case .string(let value):
+            let parts = value.split(separator: " ").map(String.init)
+            updated.base["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = .array(parts.contains(condition) ? parts : parts + [condition])
+        case nil:
+            updated.base["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = .array(["$(inherited)", condition])
+        }
+        return updated
+    }
 
     /// Writes the app's registry additions and the widget bundle additions.
     /// Both files are replaced on every generation, also when no module exists.
     public static func writeSources(registry: String, widgets: String) throws {
-        let appImports = Set(all.flatMap(\.products)).sorted()
+        let active = included
+        let appImports = Set(active.flatMap(\.products)).sorted()
         let registrySource = """
             // Generated from Modules/*/JibunKitFeature.json; edit those files instead.
             #if os(iOS)
@@ -74,13 +157,13 @@ extension ModuleFeatures {
             enum ModuleFeatureRegistry {
                 static var definitions: [MiniAppDefinition] {
                     [
-            \(all.flatMap(\.definitions).map { "            \($0),\n" }.joined())        ]
+            \(active.flatMap(\.definitions).map { "            \($0),\n" }.joined())        ]
                 }
             }
             #endif
 
             """
-        let widgetImports = Set(all.flatMap(\.widgetProducts)).sorted()
+        let widgetImports = Set(active.flatMap(\.widgetProducts)).sorted()
         let widgetSource = """
             // Generated from Modules/*/JibunKitFeature.json; edit those files instead.
             #if os(iOS)
@@ -90,7 +173,7 @@ extension ModuleFeatures {
             enum ModuleWidgets {
                 @MainActor @WidgetBundleBuilder
                 static var all: some Widget {
-            \(all.flatMap(\.widgets).map { "        \($0)\n" }.joined())    }
+            \(active.flatMap(\.widgets).map { "        \($0)\n" }.joined())    }
             }
             #endif
 

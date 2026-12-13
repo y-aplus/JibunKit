@@ -20,6 +20,7 @@ struct GetBuiltIPAIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
         do {
             // Shortcuts may cold-launch the app without opening Build.
+            BuilderMiniApp.storage.recordShortcutRun()
             guard MiniAppRegistry.management.isEnabled(BuilderMiniApp.id) else {
                 throw BuiltIPAIntentError(
                     message: String(localized: "Build is turned off or removed. Turn it on again in Manage Mini Apps.",

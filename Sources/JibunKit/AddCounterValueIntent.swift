@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) && !JIBUNKIT_EXCLUDE_COUNTER
 import AppIntents
 import Foundation
 import CounterFeature

@@ -1,5 +1,7 @@
 #if os(iOS)
+#if !JIBUNKIT_EXCLUDE_COUNTER
 import CounterFeature
+#endif
 import Foundation
 import JibunKitCore
 import SwiftUI
@@ -8,11 +10,15 @@ import WidgetKit
 @main
 struct JibunKitWidgetBundle: WidgetBundle {
     var body: some Widget {
+#if !JIBUNKIT_EXCLUDE_COUNTER
         CounterWidget()
+#endif
         // Widgets declared by Features under Modules/ (JibunKitFeature.json).
         ModuleWidgets.all
     }
 }
+
+#if !JIBUNKIT_EXCLUDE_COUNTER
 
 struct CounterWidget: Widget {
     static let kind = "JibunKitCounterWidget"
@@ -112,4 +118,5 @@ private struct CounterProvider: TimelineProvider {
         return CounterEntry(date: .now, value: value, status: status)
     }
 }
+#endif
 #endif

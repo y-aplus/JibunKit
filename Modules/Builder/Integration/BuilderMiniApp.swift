@@ -39,7 +39,12 @@ enum BuilderMiniApp {
         title: BuilderText.title,
         systemImage: "hammer",
         removal: removal,
-        permissions: [notificationPermission]
+        permissions: [notificationPermission],
+        appendDestination: { destination, path in
+            guard destination == BuiltIPA.shortcutSetupDestination else { return false }
+            path.append(BuilderRoute.shortcutSetup)
+            return true
+        }
     ) { _ in
         BuilderDestination()
     }
@@ -58,7 +63,8 @@ private struct BuilderDestination: View {
             storage: BuilderMiniApp.storage,
             transport: BuilderMiniApp.transport,
             ipaDirectory: BuilderMiniApp.ipaDirectory,
-            notifications: notifications))
+            notifications: notifications,
+            lastShortcutRun: { BuilderMiniApp.storage.lastShortcutRunDate() }))
     }
 
     private var notifications: BuilderNotifications? {
@@ -103,11 +109,13 @@ enum BuilderNotificationScheduler {
 /// the token in its own Keychain service.
 final class BuilderHostStorage: BuilderStorage {
     private let stateKey: String
+    private let lastShortcutRunKey: String
     private let keychain: MiniAppKeychain
     private static let tokenAccount = "github"
 
     init(context: MiniAppContext) {
         stateKey = context.storageKey("state")
+        lastShortcutRunKey = context.storageKey("lastShortcutRun")
         keychain = MiniAppKeychain(context: context, service: "github")
     }
 
@@ -134,8 +142,20 @@ final class BuilderHostStorage: BuilderStorage {
         }
     }
 
+    func recordShortcutRun(at date: Date = Date()) {
+        try? MiniAppStorage.sharedDefaults().set(date.timeIntervalSince1970, forKey: lastShortcutRunKey)
+    }
+
+    func lastShortcutRunDate() -> Date? {
+        guard let defaults = try? MiniAppStorage.sharedDefaults(),
+              defaults.object(forKey: lastShortcutRunKey) != nil else { return nil }
+        return Date(timeIntervalSince1970: defaults.double(forKey: lastShortcutRunKey))
+    }
+
     func removeAll() throws {
-        try MiniAppStorage.sharedDefaults().removeObject(forKey: stateKey)
+        let defaults = try MiniAppStorage.sharedDefaults()
+        defaults.removeObject(forKey: stateKey)
+        defaults.removeObject(forKey: lastShortcutRunKey)
         try keychain.removeAll()
     }
 }

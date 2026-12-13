@@ -9,13 +9,25 @@ public struct BuilderState: Codable, Equatable, Sendable {
     public var importRequest: ImportRequest?
     /// The repository `repository` merges from; nil means `BuildRepository.defaultUpstream`.
     public var upstream: BuildRepository?
+    /// Feature IDs omitted from builds requested on this device.
+    public var excludedFeatureIDs: [String]
 
     public init(repository: BuildRepository? = nil, request: BuildRequest? = nil, importRequest: ImportRequest? = nil,
-                upstream: BuildRepository? = nil) {
+                upstream: BuildRepository? = nil, excludedFeatureIDs: [String] = []) {
         self.repository = repository
         self.request = request
         self.importRequest = importRequest
         self.upstream = upstream
+        self.excludedFeatureIDs = excludedFeatureIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        repository = try container.decodeIfPresent(BuildRepository.self, forKey: .repository)
+        request = try container.decodeIfPresent(BuildRequest.self, forKey: .request)
+        importRequest = try container.decodeIfPresent(ImportRequest.self, forKey: .importRequest)
+        upstream = try container.decodeIfPresent(BuildRepository.self, forKey: .upstream)
+        excludedFeatureIDs = try container.decodeIfPresent([String].self, forKey: .excludedFeatureIDs) ?? []
     }
 }
 

@@ -49,7 +49,9 @@ try ModuleFeatures.writeSources(registry: "GeneratedFeatureSources/ModuleFeature
 
 let generatedFeatureResources = "GeneratedFeatureResources"
 try appBuild.writeLocalizedInfoPlistStrings(to: "\(generatedFeatureResources)/App")
-try widgetBuild.writeLocalizedInfoPlistStrings(to: "\(generatedFeatureResources)/Widget")
+if ModuleFeatures.hasWidgets {
+    try widgetBuild.writeLocalizedInfoPlistStrings(to: "\(generatedFeatureResources)/Widget")
+}
 
 let actionBuild = try EnabledFeatureBuildRequirements.action?.compose(infoPlist: [
     "CFBundleDisplayName": "JibunKitへ保存", "CFBundleShortVersionString": appShortVersion,
@@ -132,7 +134,7 @@ if let content = EnabledFeatureBuildRequirements.notificationContent {
     ))
 }
 
-let project = Project(
+let project = ModuleFeatures.applyingBundledExclusions(to: Project(
     name: "JibunKit",
     packages: [.package(path: ".")] + ModuleFeatures.packages,
     settings: .settings(base: ["SWIFT_VERSION": "6.0"]),
@@ -236,4 +238,4 @@ let project = Project(
     // Code reads strings and assets through SwiftUI and String(localized:).
     // Generated accessors would also turn English keys into Swift names.
     resourceSynthesizers: []
-)
+))

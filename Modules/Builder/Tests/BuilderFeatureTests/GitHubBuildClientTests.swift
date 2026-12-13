@@ -76,6 +76,14 @@ final class GitHubBuildClientTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
         XCTAssertEqual(body["ref"] as? String, "main")
         XCTAssertEqual(body["inputs"] as? [String: String], ["publish": "true"])
+
+        let filtered = StubTransport([("/dispatches", .init(status: 204))])
+        try await client(filtered).requestBuild(excluding: ["reminder", "builder", "counter", "counter"])
+        let filteredBody = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(filtered.requests.first?.request.httpBody)) as? [String: Any])
+        XCTAssertEqual(filteredBody["inputs"] as? [String: String], [
+            "publish": "true",
+            "exclude_features": "counter,reminder",
+        ])
     }
 
     func testHTTPErrorsAreNamed() async {
@@ -340,8 +348,9 @@ final class GitHubBuildClientTests: XCTestCase {
                  {"name": "Records", "type": "dir"}, {"name": "README.md", "type": "file"}]
                 """#)),
         ])
-        let drafts = try await client(transport).drafts()
-        XCTAssertEqual(drafts, [DraftFeature(name: "Notes")])
+        let modules = try await client(transport).branchModules()
+        XCTAssertEqual(modules.drafts, [DraftFeature(name: "Notes")])
+        XCTAssertEqual(modules.features, [BuildableFeature(id: "builder", name: "Builder")])
         XCTAssertEqual(transport.requests.count, 4)
         let none = try await client(StubTransport([("/contents/Modules?ref=main", .init(status: 404))])).drafts()
         XCTAssertEqual(none, [])
@@ -431,9 +440,11 @@ final class GitHubBuildClientTests: XCTestCase {
         let state = try JSONDecoder().decode(BuilderState.self, from: Data(earlier.utf8))
         XCTAssertEqual(state.repository, repository)
         XCTAssertNil(state.importRequest)
+        XCTAssertEqual(state.excludedFeatureIDs, [])
 
         let withImport = BuilderState(repository: repository, importRequest: ImportRequest(
-            operation: .update(name: "Notes", ref: "v2"), requestedAt: Date(timeIntervalSince1970: 1_000_000), report: "done"))
+            operation: .update(name: "Notes", ref: "v2"), requestedAt: Date(timeIntervalSince1970: 1_000_000), report: "done"),
+            excludedFeatureIDs: ["counter", "reminder"])
         XCTAssertEqual(try JSONDecoder().decode(BuilderState.self, from: JSONEncoder().encode(withImport)), withImport)
     }
 

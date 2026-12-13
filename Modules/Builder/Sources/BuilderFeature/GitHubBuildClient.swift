@@ -114,6 +114,39 @@ public struct DraftFeature: Codable, Equatable, Identifiable, Sendable {
     public var id: String { name }
 }
 
+/// A Feature that can be included in or omitted from a build.
+public struct BuildableFeature: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var isBundled: Bool
+
+    public init(id: String, name: String, isBundled: Bool = false) {
+        self.id = id
+        self.name = name
+        self.isBundled = isBundled
+    }
+
+    /// Builder stays included so this device can still request the next build.
+    public var isRequired: Bool { id == "builder" }
+
+    /// Sample Features bundled with the host repository.
+    public static let bundledSamples: [BuildableFeature] = [
+        BuildableFeature(id: "counter", name: "Counter", isBundled: true),
+        BuildableFeature(id: "reminder", name: "Reminder", isBundled: true),
+    ]
+}
+
+/// Connected Features and drafts discovered under `Modules/` on a branch.
+public struct BranchModules: Equatable, Sendable {
+    public var features: [BuildableFeature]
+    public var drafts: [DraftFeature]
+
+    public init(features: [BuildableFeature] = [], drafts: [DraftFeature] = []) {
+        self.features = features
+        self.drafts = drafts
+    }
+}
+
 /// One screenshot of the Launch check: `home` for the mini app list, otherwise a mini app ID.
 public struct LaunchScreenshot: Equatable, Identifiable, Sendable {
     public var name: String
@@ -274,9 +307,18 @@ public struct GitHubBuildClient: Sendable {
     }
 
     /// Asks GitHub to run the workflow with `publish`, which attaches the IPA
-    /// to the `build-RUN_ID` prerelease.
-    public func requestBuild() async throws {
-        try await dispatch(workflow: Self.workflow, inputs: ["publish": "true"])
+    /// to the `build-RUN_ID` prerelease. Non-empty `excluding` omits those
+    /// Feature IDs from the build.
+    public func requestBuild(excluding excludedFeatureIDs: [String] = []) async throws {
+        var inputs = ["publish": "true"]
+        let excluded = Set(excludedFeatureIDs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty && $0 != "builder" })
+            .sorted()
+        if !excluded.isEmpty {
+            inputs["exclude_features"] = excluded.joined(separator: ",")
+        }
+        try await dispatch(workflow: Self.workflow, inputs: inputs)
     }
 
     /// Asks GitHub to run the operation's workflow.
@@ -414,38 +456,61 @@ public struct GitHubBuildClient: Sendable {
 
     /// The drafts under Modules/ on the branch; none when it has no Modules directory.
     public func drafts() async throws -> [DraftFeature] {
+        try await branchModules().drafts
+    }
+
+    /// Connected Features and drafts under `Modules/` on the branch in one pass.
+    public func branchModules() async throws -> BranchModules {
         struct Entry: Decodable, Sendable { let name: String; let type: String }
-        struct Manifest: Decodable, Sendable { let draft: Bool? }
+        struct Manifest: Decodable, Sendable { let id: String?; let draft: Bool? }
+        enum Parsed: Sendable {
+            case feature(BuildableFeature)
+            case draft(DraftFeature)
+        }
         let branch = [URLQueryItem(name: "ref", value: repository.branch)]
         let listing: Data
         do {
             listing = try await send(path: "contents/Modules", query: branch)
         } catch BuildClientError.notFound {
-            return []
+            return BranchModules()
         }
         let directories = try decode([Entry].self, from: listing).filter { $0.type == "dir" }
-        // 各モジュールのマニフェストを並列取得して N+1 の待機を解消する。
-        let drafts = try await withThrowingTaskGroup(of: DraftFeature?.self) { group in
+        // 各モジュールのマニフェストを並列取得して接続済み Feature と下書きを同時に判定する。
+        let parsed = try await withThrowingTaskGroup(of: Parsed?.self) { group in
             for entry in directories {
                 group.addTask {
-                    let manifest: Data
+                    let manifestData: Data
                     do {
-                        manifest = try await self.send(path: "contents/Modules/\(entry.name)/JibunKitFeature.json", query: branch,
-                                                       accept: "application/vnd.github.raw+json")
+                        manifestData = try await self.send(path: "contents/Modules/\(entry.name)/JibunKitFeature.json", query: branch,
+                                                           accept: "application/vnd.github.raw+json")
                     } catch BuildClientError.notFound {
                         return nil
                     }
-                    return (try? self.decode(Manifest.self, from: manifest))?.draft == true
-                        ? DraftFeature(name: entry.name) : nil
+                    guard let manifest = try? self.decode(Manifest.self, from: manifestData) else { return nil }
+                    if manifest.draft == true {
+                        return .draft(DraftFeature(name: entry.name))
+                    }
+                    if let id = manifest.id, !id.isEmpty {
+                        return .feature(BuildableFeature(id: id, name: entry.name))
+                    }
+                    return nil
                 }
             }
-            var collected: [DraftFeature] = []
-            for try await draft in group {
-                if let draft { collected.append(draft) }
+            var features: [BuildableFeature] = []
+            var drafts: [DraftFeature] = []
+            for try await item in group {
+                switch item {
+                case .feature(let feature): features.append(feature)
+                case .draft(let draft): drafts.append(draft)
+                case nil: break
+                }
             }
-            return collected
+            return BranchModules(
+                features: features.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending },
+                drafts: drafts.sorted { $0.name < $1.name }
+            )
         }
-        return drafts.sorted { $0.name < $1.name }
+        return parsed
     }
 
     /// The lines between the report markers, without the timestamp GitHub puts before each line.

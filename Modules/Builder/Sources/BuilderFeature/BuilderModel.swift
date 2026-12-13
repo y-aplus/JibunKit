@@ -33,14 +33,19 @@ public struct BuilderEnvironment: Sendable {
     public var notifications: BuilderNotifications?
     /// The build of the running app; nil when it was built outside GitHub.
     public var installedBuild: InstalledBuild?
+    /// Last time the Shortcuts intent ran on this device, used to detect a
+    /// missing shortcut when returning to Build.
+    public var lastShortcutRun: (@Sendable () -> Date?)?
 
     public init(storage: any BuilderStorage, transport: any BuildHTTPTransport, ipaDirectory: URL,
-                notifications: BuilderNotifications? = nil, installedBuild: InstalledBuild? = InstalledBuild.current) {
+                notifications: BuilderNotifications? = nil, installedBuild: InstalledBuild? = InstalledBuild.current,
+                lastShortcutRun: (@Sendable () -> Date?)? = nil) {
         self.storage = storage
         self.transport = transport
         self.ipaDirectory = ipaDirectory
         self.notifications = notifications
         self.installedBuild = installedBuild
+        self.lastShortcutRun = lastShortcutRun
     }
 }
 
@@ -61,6 +66,10 @@ final class BuilderModel {
     var state = BuilderState()
     /// The branch's JibunKitImports.json, read when the screen refreshes.
     var imported: [ImportedFeature] = []
+    /// Connected Features under `Modules/` on the branch, read when the screen refreshes.
+    var moduleFeatures: [BuildableFeature] = []
+    /// Whether `moduleFeatures` has been loaded from the branch at least once.
+    var hasLoadedModules = false
     /// The branch's draft Features, read when the screen refreshes.
     var drafts: [DraftFeature] = []
     /// The screenshots of the last Simulator check or migration, read once it has finished.
@@ -70,6 +79,10 @@ final class BuilderModel {
     var message: String?
     var isError = false
     var isWorking = false
+    var showingShortcutSetup = false
+    var shortcutSetupError: String?
+    private var pendingShortcutAttemptAt: Date?
+    private var leftAppForShortcut = false
     /// 画面全体のリフレッシュが重複実行されるのを防ぐ。
     private var isRefreshing = false
 
@@ -124,6 +137,67 @@ final class BuilderModel {
         }
     }
 
+    /// The succeeded build ready to install or download, preferring a newer
+    /// build discovered on the branch.
+    var installableRun: BuildRun? {
+        if canUseNewerBuild, let newerBuild { return newerBuild }
+        if case .finished(let run) = progress, run.succeeded { return run }
+        return nil
+    }
+
+    /// Whether the currently downloaded IPA matches `installableRun`.
+    var readyIPAURL: URL? {
+        guard !canUseNewerBuild else { return nil }
+        return ipaURL
+    }
+
+    /// Bundled sample Features plus connected Features under `Modules/`.
+    var buildableFeatures: [BuildableFeature] {
+        var seen = Set<String>()
+        return (BuildableFeature.bundledSamples + moduleFeatures).filter { seen.insert($0.id).inserted }
+    }
+
+    var excludedFeatureIDSet: Set<String> {
+        Set(state.excludedFeatureIDs.filter { $0 != "builder" })
+    }
+
+    /// Excluded Features currently present on the branch (or bundled).
+    var excludedFeatures: [BuildableFeature] {
+        let excluded = excludedFeatureIDSet
+        return buildableFeatures.filter { !$0.isRequired && excluded.contains($0.id) }
+    }
+
+    var includedFeatureCount: Int {
+        buildableFeatures.count - excludedFeatures.count
+    }
+
+    var activeExcludedFeatureIDs: [String] {
+        if hasLoadedModules {
+            return excludedFeatures.map(\.id).sorted()
+        }
+        return excludedFeatureIDSet.sorted()
+    }
+
+    func isIncluded(_ feature: BuildableFeature) -> Bool {
+        feature.isRequired || !excludedFeatureIDSet.contains(feature.id)
+    }
+
+    func setIncluded(_ included: Bool, for feature: BuildableFeature) {
+        guard !feature.isRequired else { return }
+        var updated = excludedFeatureIDSet
+        if included {
+            updated.remove(feature.id)
+        } else {
+            updated.insert(feature.id)
+        }
+        state.excludedFeatureIDs = updated.sorted()
+        do {
+            try environment.storage.saveState(state)
+        } catch {
+            show(error)
+        }
+    }
+
     func saveSettings() {
         guard let repository = BuildRepository(slug: slug, branch: branch) else {
             show(BuilderText.localized("Enter the repository as OWNER/REPO."), isError: true)
@@ -170,7 +244,7 @@ final class BuilderModel {
         defer { isWorking = false }
         do {
             let requestedAt = Date()
-            try await client.requestBuild()
+            try await client.requestBuild(excluding: activeExcludedFeatureIDs)
             removeDownloadedIPAs()
             state.request = BuildRequest(requestedAt: requestedAt)
             try environment.storage.saveState(state)
@@ -178,7 +252,7 @@ final class BuilderModel {
                 await notifications.cancel()
                 try? await notifications.schedule(requestedAt + BuildTiming.expectedDuration)
             }
-            show(BuilderText.localized("Requested a build. You can close the app; it usually takes a few minutes."), isError: false)
+            show(BuilderText.localized("Build requested."), isError: false)
         } catch {
             show(error)
         }
@@ -190,6 +264,8 @@ final class BuilderModel {
         defer { isRefreshing = false }
         guard let client = client() else {
             imported = []
+            moduleFeatures = []
+            hasLoadedModules = false
             drafts = []
             upstreamStatus = nil
             newerBuild = nil
@@ -300,16 +376,12 @@ final class BuilderModel {
             screenshots = []
             screenshotsRunID = nil
             switch operation {
-            case .inspect:
-                show(BuilderText.localized("Requested. GitHub writes the report in about a minute."), isError: false)
-            case .migrate:
-                show(BuilderText.localized("Requested. GitHub writes the draft and compiles it; this takes about 10 minutes."), isError: false)
-            case .connect:
-                show(BuilderText.localized("Requested. GitHub compiles with the draft connected and connects it only if that passes; this takes about 10 minutes."), isError: false)
+            case .inspect, .add, .update, .remove:
+                show(BuilderText.localized("Requested (~1 min)."), isError: false)
+            case .migrate, .connect:
+                show(BuilderText.localized("Requested (~10 min)."), isError: false)
             case .launch:
-                show(BuilderText.localized("Requested. GitHub builds the app for the iOS Simulator and opens each mini app; this takes about 15 minutes."), isError: false)
-            case .add, .update, .remove:
-                show(BuilderText.localized("Requested. GitHub commits the result to the branch in about a minute."), isError: false)
+                show(BuilderText.localized("Requested (~15 min)."), isError: false)
             }
         } catch {
             show(error)
@@ -347,6 +419,8 @@ final class BuilderModel {
     func loadImported() async {
         guard let client = client() else {
             imported = []
+            moduleFeatures = []
+            hasLoadedModules = false
             drafts = []
             return
         }
@@ -356,10 +430,12 @@ final class BuilderModel {
     private func loadImported(using client: GitHubBuildClient) async {
         do {
             async let fetchedImported = client.importedFeatures()
-            async let fetchedDrafts = client.drafts()
-            let (importedList, draftList) = try await (fetchedImported, fetchedDrafts)
+            async let fetchedModules = client.branchModules()
+            let (importedList, branchModules) = try await (fetchedImported, fetchedModules)
             imported = importedList
-            drafts = draftList
+            moduleFeatures = branchModules.features
+            hasLoadedModules = true
+            drafts = branchModules.drafts
         } catch {
             show(error)
         }
@@ -382,6 +458,7 @@ final class BuilderModel {
     }
 
     func downloadIPA() async {
+        if canUseNewerBuild { useNewerBuild() }
         guard case .finished(let run) = progress, run.succeeded, let client = client() else { return }
         isWorking = true
         defer { isWorking = false }
@@ -394,6 +471,51 @@ final class BuilderModel {
         } catch {
             show(error)
         }
+    }
+
+    /// Selects a newer build if present, records the launch attempt and returns
+    /// the Shortcuts `x-callback-url` to run.
+    func beginShortcutInstall(now: Date = Date()) -> URL {
+        if canUseNewerBuild { useNewerBuild() }
+        pendingShortcutAttemptAt = now
+        leftAppForShortcut = false
+        shortcutSetupError = nil
+        return BuiltIPA.shortcutURL(named: BuiltIPA.shortcutName, errorURL: BuiltIPA.shortcutErrorCallbackURL)
+    }
+
+    func handleShortcutOpenResult(accepted: Bool) {
+        if !accepted {
+            pendingShortcutAttemptAt = nil
+            leftAppForShortcut = false
+            showingShortcutSetup = true
+        }
+    }
+
+    func cancelPendingShortcutAttempt() {
+        pendingShortcutAttemptAt = nil
+        leftAppForShortcut = false
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        guard let error = BuiltIPA.shortcutError(from: url) else { return }
+        cancelPendingShortcutAttempt()
+        shortcutSetupError = error.isEmpty ? nil : error
+        showingShortcutSetup = true
+    }
+
+    func handleScenePhaseChange(isActive: Bool) {
+        if !isActive {
+            if pendingShortcutAttemptAt != nil { leftAppForShortcut = true }
+            return
+        }
+        guard leftAppForShortcut, let attempt = pendingShortcutAttemptAt else { return }
+        pendingShortcutAttemptAt = nil
+        leftAppForShortcut = false
+        guard let lastRunProvider = environment.lastShortcutRun else { return }
+        if let lastRun = lastRunProvider(), lastRun >= attempt {
+            return
+        }
+        showingShortcutSetup = true
     }
 
     private func client() -> GitHubBuildClient? {

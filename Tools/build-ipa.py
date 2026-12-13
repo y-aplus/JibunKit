@@ -75,6 +75,8 @@ def main(argv=None):
     parser.add_argument("--repo", help="OWNER/REPO to build in (default: the `origin` remote)")
     parser.add_argument("--download", action="store_true",
                         help="Download the IPA to build/ipa-RUN_ID instead of publishing a prerelease")
+    parser.add_argument("--exclude", default="",
+                        help="Comma-separated Feature IDs to omit from this build (e.g. counter,reminder)")
     args = parser.parse_args(argv)
 
     if shutil.which("gh") is None:
@@ -111,7 +113,11 @@ def main(argv=None):
     # GitHub and this machine may disagree slightly about the time.
     since = datetime.now(timezone.utc) - timedelta(minutes=2)
     publish = "false" if args.download else "true"
-    run(["gh", "workflow", "run", WORKFLOW, "--repo", repo, "--ref", branch, "-f", f"publish={publish}"])
+    dispatch_command = ["gh", "workflow", "run", WORKFLOW, "--repo", repo, "--ref", branch, "-f", f"publish={publish}"]
+    excluded = ",".join(part.strip() for part in args.exclude.split(",") if part.strip())
+    if excluded:
+        dispatch_command.extend(["-f", f"exclude_features={excluded}"])
+    run(dispatch_command)
     run_id = None
     for _ in range(30):
         time.sleep(3)

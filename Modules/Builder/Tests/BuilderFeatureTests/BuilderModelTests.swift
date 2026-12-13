@@ -29,7 +29,8 @@ final class BuilderModelTests: XCTestCase {
         token: String? = "secret",
         transport: any BuildHTTPTransport = StubTransport([]),
         notifications: BuilderNotifications? = nil,
-        installedBuild: InstalledBuild? = nil
+        installedBuild: InstalledBuild? = nil,
+        lastShortcutRun: (@Sendable () -> Date?)? = nil
     ) -> (BuilderModel, MemoryStorage) {
         let storage = MemoryStorage(state: state, token: token)
         let environment = BuilderEnvironment(
@@ -37,7 +38,8 @@ final class BuilderModelTests: XCTestCase {
             transport: transport,
             ipaDirectory: directory,
             notifications: notifications,
-            installedBuild: installedBuild
+            installedBuild: installedBuild,
+            lastShortcutRun: lastShortcutRun
         )
         return (BuilderModel(environment: environment), storage)
     }
@@ -232,5 +234,95 @@ final class BuilderModelTests: XCTestCase {
         let file = try XCTUnwrap(model.ipaURL)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "NEW_IPA")
         XCTAssertNil(model.message)
+    }
+
+    @MainActor
+    func testFeatureSelectionPersistsExclusionsAndDispatchesThemOnBuild() async throws {
+        let state = BuilderState(repository: BuildRepository(owner: "owner", name: "host", branch: "main"))
+        let transport = StubTransport([
+            ("/contents/JibunKitImports.json", .init(status: 404)),
+            ("/contents/Modules?ref=main", .init(status: 200, body: #"[{"name": "Builder", "type": "dir"}, {"name": "Notes", "type": "dir"}]"#)),
+            ("/contents/Modules/Builder/JibunKitFeature.json", .init(status: 200, body: #"{"schema": 1, "id": "builder"}"#)),
+            ("/contents/Modules/Notes/JibunKitFeature.json", .init(status: 200, body: #"{"schema": 1, "id": "notes"}"#)),
+            ("/quick-ipa.yml/dispatches", .init(status: 204)),
+        ])
+        let (model, storage) = makeModel(state: state, transport: transport)
+        await model.loadImported()
+
+        XCTAssertEqual(model.buildableFeatures.map(\.id), ["counter", "reminder", "builder", "notes"])
+        XCTAssertEqual(model.includedFeatureCount, 4)
+
+        let builderFeature = try XCTUnwrap(model.buildableFeatures.first { $0.id == "builder" })
+        let counterFeature = try XCTUnwrap(model.buildableFeatures.first { $0.id == "counter" })
+        let notesFeature = try XCTUnwrap(model.buildableFeatures.first { $0.id == "notes" })
+
+        // Builder cannot be excluded.
+        model.setIncluded(false, for: builderFeature)
+        XCTAssertTrue(model.isIncluded(builderFeature))
+
+        model.setIncluded(false, for: counterFeature)
+        model.setIncluded(false, for: notesFeature)
+        XCTAssertEqual(storage.state.excludedFeatureIDs, ["counter", "notes"])
+        XCTAssertEqual(model.includedFeatureCount, 2)
+
+        await model.startBuild(notify: false)
+        let dispatchRequest = try XCTUnwrap(transport.requests.last?.request)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(dispatchRequest.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["inputs"] as? [String: String], [
+            "publish": "true",
+            "exclude_features": "counter,notes",
+        ])
+    }
+
+    @MainActor
+    func testShortcutInstallSelectsNewerBuildAndShowsSetupOnlyOnFailure() throws {
+        final class RunClock: @unchecked Sendable {
+            private let lock = NSLock()
+            var lastRun: Date?
+            func get() -> Date? { lock.withLock { lastRun } }
+            func set(_ date: Date?) { lock.withLock { lastRun = date } }
+        }
+        let clock = RunClock()
+        let older = BuildRun(id: 10, status: "completed", conclusion: "success", created: created)
+        let newer = BuildRun(id: 20, status: "completed", conclusion: "success", created: created + 60)
+        let state = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            request: BuildRequest(requestedAt: created, run: older)
+        )
+        let (model, storage) = makeModel(state: state, lastShortcutRun: { clock.get() })
+        model.newerBuild = newer
+        XCTAssertEqual(model.installableRun?.id, 20)
+
+        // Starting the shortcut promotes newerBuild automatically.
+        let t0 = created + 120
+        let url = model.beginShortcutInstall(now: t0)
+        XCTAssertEqual(storage.state.request?.run?.id, 20)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.host, "x-callback-url")
+
+        // Callback error opens setup sheet with the error message.
+        let callback = try XCTUnwrap(URL(string: "jibunkit://mini-app/builder?destination=shortcut-setup&errorMessage=Not%20Found"))
+        model.handleIncomingURL(callback)
+        XCTAssertTrue(model.showingShortcutSetup)
+        XCTAssertEqual(model.shortcutSetupError, "Not Found")
+
+        // Returning without intent execution triggers fallback setup sheet.
+        model.showingShortcutSetup = false
+        _ = model.beginShortcutInstall(now: t0 + 10)
+        model.handleScenePhaseChange(isActive: false)
+        model.handleScenePhaseChange(isActive: true)
+        XCTAssertTrue(model.showingShortcutSetup)
+
+        // Returning after the intent ran does NOT show setup sheet.
+        model.showingShortcutSetup = false
+        _ = model.beginShortcutInstall(now: t0 + 20)
+        model.handleScenePhaseChange(isActive: false)
+        clock.set(t0 + 21)
+        model.handleScenePhaseChange(isActive: true)
+        XCTAssertFalse(model.showingShortcutSetup)
+
+        // Failed openURL immediately shows setup sheet.
+        _ = model.beginShortcutInstall(now: t0 + 30)
+        model.handleShortcutOpenResult(accepted: false)
+        XCTAssertTrue(model.showingShortcutSetup)
     }
 }

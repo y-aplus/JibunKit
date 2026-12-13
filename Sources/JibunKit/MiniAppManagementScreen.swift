@@ -6,7 +6,17 @@ struct MiniAppManagementScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var deleting: MiniAppDefinition?
     @State private var errorMessage: String?
+    @State private var searchText = ""
     private let management = MiniAppRegistry.management
+
+    private var filteredApps: [MiniAppDefinition] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return MiniAppRegistry.all }
+        return MiniAppRegistry.all.filter {
+            $0.title.localizedStandardContains(query)
+                || $0.id.rawValue.localizedStandardContains(query)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -17,68 +27,96 @@ struct MiniAppManagementScreen: View {
                             .accessibilityIdentifier("management.error")
                     }
                 }
-                ForEach(MiniAppRegistry.all) { definition in
-                    Section {
-                        if let failure = MiniAppRegistry.launchState.errors[definition.id] {
-                            Text("Registration at launch failed: \(failure)").foregroundStyle(.red)
-                            Text("Enabling doesn’t register again. Fix the registration conditions, then restart the app.")
-                                .font(.caption)
-                        }
-                        Text(statusText(management.status(for: definition.id)))
-                            .accessibilityIdentifier("management.status.\(definition.id.rawValue)")
-                        if let failure = management.failures[definition.id] {
-                            Text("Failed at step: \(stageText(failure.stage)). \(failure.message)")
-                                .foregroundStyle(.red)
-                        }
-                        if let failure = MiniAppRegistry.continuingStatus.errors[definition.id],
-                           management.isEnabled(definition.id) {
-                            Text("Can’t confirm the ongoing activity. \(failure)")
-                                .foregroundStyle(.red)
-                                .accessibilityIdentifier("management.continuing.error.\(definition.id.rawValue)")
-                            Button("Check Again") {
-                                MiniAppRegistry.reconcileContinuingSurfaces(for: definition.id)
+                Section {
+                    ForEach(filteredApps) { definition in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Label(definition.title, systemImage: definition.systemImage)
+                                    .font(.headline)
+                                Spacer(minLength: 8)
+                                Text(statusText(management.status(for: definition.id)))
+                                    .font(.caption)
+                                    .foregroundStyle(statusColor(management.status(for: definition.id)))
+                                    .accessibilityIdentifier("management.status.\(definition.id.rawValue)")
                             }
-                            .disabled(MiniAppRegistry.continuingStatus.pending.contains(definition.id)
-                                || management.stages[definition.id] != nil)
-                        }
-                        if let stage = management.stages[definition.id] {
-                            ProgressView(stageText(stage))
-                            if stage == .stopping, let runtime = definition.lifetime?.runtime {
-                                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                                    let progress = runtime.shutdownProgress
-                                    Text("Waiting to finish: \(progress.pendingTaskCount) tasks, \(progress.remainingCleanupCount) cleanups")
-                                        .font(.caption)
+                            if let failure = MiniAppRegistry.launchState.errors[definition.id] {
+                                Text("Registration at launch failed: \(failure)")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                Text("Enabling doesn’t register again. Fix the registration conditions, then restart the app.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let failure = management.failures[definition.id] {
+                                Text("Failed at step: \(stageText(failure.stage)). \(failure.message)")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+                            if let failure = MiniAppRegistry.continuingStatus.errors[definition.id],
+                               management.isEnabled(definition.id) {
+                                Text("Can’t confirm the ongoing activity. \(failure)")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                    .accessibilityIdentifier("management.continuing.error.\(definition.id.rawValue)")
+                                Button("Check Again") {
+                                    MiniAppRegistry.reconcileContinuingSurfaces(for: definition.id)
                                 }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(MiniAppRegistry.continuingStatus.pending.contains(definition.id)
+                                    || management.stages[definition.id] != nil)
                             }
-                        } else {
-                            actions(for: definition)
-                        }
-                        ForEach(definition.permissions) { permission in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(permission.title).font(.headline)
-                                Text(permission.purpose)
-                                Text("If denied: \(permission.deniedBehavior)").font(.caption)
-                                Picker("Use in This App", selection: Binding(
-                                    get: { MiniAppRegistry.consents.consent(for: definition.id, permissionID: permission.id) },
-                                    set: { consent in
-                                        do {
-                                            try definition.setConsent(consent, permissionID: permission.id,
-                                                                      in: MiniAppRegistry.consents)
-                                            errorMessage = nil
-                                        } catch { errorMessage = String(describing: error) }
+                            if let stage = management.stages[definition.id] {
+                                ProgressView(stageText(stage))
+                                    .font(.caption)
+                                if stage == .stopping, let runtime = definition.lifetime?.runtime {
+                                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                        let progress = runtime.shutdownProgress
+                                        Text("Waiting to finish: \(progress.pendingTaskCount) tasks, \(progress.remainingCleanupCount) cleanups")
+                                            .font(.caption)
                                     }
-                                )) {
-                                    Text("Not Determined").tag(MiniAppConsent.notDetermined)
-                                    Text("Allow").tag(MiniAppConsent.allowed)
-                                    Text("Deny").tag(MiniAppConsent.denied)
                                 }
-                                .pickerStyle(.menu)
-                                .accessibilityIdentifier("management.consent.\(definition.id.rawValue).\(permission.id)")
-                                .disabled(!management.isEnabled(definition.id))
+                            } else {
+                                actions(for: definition)
+                            }
+                            if !definition.permissions.isEmpty {
+                                Divider()
+                                ForEach(definition.permissions) { permission in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Picker("Use in This App", selection: Binding(
+                                            get: { MiniAppRegistry.consents.consent(for: definition.id, permissionID: permission.id) },
+                                            set: { consent in
+                                                do {
+                                                    try definition.setConsent(consent, permissionID: permission.id,
+                                                                              in: MiniAppRegistry.consents)
+                                                    errorMessage = nil
+                                                } catch { errorMessage = String(describing: error) }
+                                            }
+                                        )) {
+                                            Text("Not Determined").tag(MiniAppConsent.notDetermined)
+                                            Text("Allow").tag(MiniAppConsent.allowed)
+                                            Text("Deny").tag(MiniAppConsent.denied)
+                                        }
+                                        .pickerStyle(.menu)
+                                        .font(.subheadline)
+                                        .accessibilityIdentifier("management.consent.\(definition.id.rawValue).\(permission.id)")
+                                        .disabled(!management.isEnabled(definition.id))
+                                        Text(verbatim: "\(permission.title): \(permission.purpose)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text("If denied: \(permission.deniedBehavior)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
-                    } header: {
-                        Label(definition.title, systemImage: definition.systemImage)
+                        .padding(.vertical, 2)
+                    }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Consent is saved for each mini app. iOS permissions are shared by all of JibunKit and aren’t changed by allowing here.")
+                        Text("Deleting removes the registration and owned data. Removing the built-in code requires a rebuild.")
                     }
                 }
                 Section {
@@ -91,13 +129,11 @@ struct MiniAppManagementScreen: View {
                 } footer: {
                     Text("Reports from iOS about times JibunKit stopped or froze, to share with whoever fixes the app.")
                 }
-                Section {
-                    Text("Consent is saved for each mini app. iOS permissions are shared by all of JibunKit and aren’t changed by allowing here.")
-                    Text("Deleting removes the registration and owned data. Removing the built-in code requires a rebuild.")
-                }
             }
             .accessibilityIdentifier("management.list")
             .navigationTitle("Manage Mini Apps")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "Search by app name or ID")
             .toolbar { Button("Close") { dismiss() }.disabled(!management.stages.isEmpty) }
             .interactiveDismissDisabled(!management.stages.isEmpty)
             .alert("Delete owned data?", isPresented: Binding(
@@ -117,27 +153,35 @@ struct MiniAppManagementScreen: View {
     @ViewBuilder
     private func actions(for definition: MiniAppDefinition) -> some View {
         let status = management.status(for: definition.id)
-        if status == .enabled || status == .disabling {
-            Button(status == .disabling ? "Retry Disabling" : "Disable (Keep Data)" as LocalizedStringKey) {
-                perform { try await management.disable(definition.id) }
+        HStack(spacing: 8) {
+            if status == .enabled || status == .disabling {
+                Button(status == .disabling ? "Retry Disabling" : "Disable (Keep Data)" as LocalizedStringKey) {
+                    perform { try await management.disable(definition.id) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("management.disable.\(definition.id.rawValue)")
+            } else if status == .disabled || status == .removed {
+                Button(status == .removed ? "Register from Scratch" : "Enable Again" as LocalizedStringKey) {
+                    perform { try await management.enable(definition.id) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("management.enable.\(definition.id.rawValue)")
             }
-            .accessibilityIdentifier("management.disable.\(definition.id.rawValue)")
-        } else if status == .disabled || status == .removed {
-            Button(status == .removed ? "Register from Scratch" : "Enable Again" as LocalizedStringKey) {
-                perform { try await management.enable(definition.id) }
-            }
-            .accessibilityIdentifier("management.enable.\(definition.id.rawValue)")
-        }
-        if status != .removed {
-            if management.canRemove(definition.id) {
+            if status != .removed, management.canRemove(definition.id) {
                 Button(status == .removing ? "Retry Deleting" : "Delete Registration and Owned Data" as LocalizedStringKey, role: .destructive) {
                     deleting = definition
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .accessibilityIdentifier("management.delete.\(definition.id.rawValue)")
-            } else {
-                Text("This app hasn’t declared the data to delete yet. Disabling is available.")
-                    .font(.caption)
             }
+        }
+        if status != .removed, !management.canRemove(definition.id) {
+            Text("This app hasn’t declared the data to delete yet. Disabling is available.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -148,6 +192,14 @@ struct MiniAppManagementScreen: View {
             do { try await operation() }
             catch let failure as MiniAppManagement.Failure { errorMessage = failure.message }
             catch { errorMessage = String(describing: error) }
+        }
+    }
+
+    private func statusColor(_ status: MiniAppManagement.Status?) -> Color {
+        switch status {
+        case .enabled: .green
+        case .disabled, .removed, nil: .secondary
+        case .disabling, .removing: .orange
         }
     }
 

@@ -1,7 +1,11 @@
 #if os(iOS)
+#if !JIBUNKIT_EXCLUDE_COUNTER
 import CounterIntegration
+#endif
 import JibunKitCore
+#if !JIBUNKIT_EXCLUDE_REMINDER
 import ReminderIntegration
+#endif
 import Foundation
 import UIKit
 import CoreSpotlight
@@ -18,8 +22,12 @@ final class ContinuingSurfaceStatus {
 @MainActor
 enum MiniAppRegistry {
     static let all = makeRegistry([
+#if !JIBUNKIT_EXCLUDE_COUNTER
         CounterMiniApp.definition,
+#endif
+#if !JIBUNKIT_EXCLUDE_REMINDER
         ReminderMiniApp.definition,
+#endif
     ])
 
     static let consents = MiniAppConsentStore(defaults: .standard)

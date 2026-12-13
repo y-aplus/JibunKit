@@ -100,5 +100,26 @@ final class BuiltIPATests: XCTestCase {
         XCTAssertEqual(components.scheme, "shortcuts")
         XCTAssertEqual(components.host, "run-shortcut")
         XCTAssertEqual(components.queryItems, [URLQueryItem(name: "name", value: "JibunKitをインストール")])
+
+        let callback = BuiltIPA.shortcutURL(named: "Install JibunKit", errorURL: BuiltIPA.shortcutErrorCallbackURL)
+        let callbackComponents = try XCTUnwrap(URLComponents(url: callback, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(callbackComponents.scheme, "shortcuts")
+        XCTAssertEqual(callbackComponents.host, "x-callback-url")
+        XCTAssertEqual(callbackComponents.path, "/run-shortcut")
+        XCTAssertEqual(callbackComponents.queryItems, [
+            URLQueryItem(name: "name", value: "Install JibunKit"),
+            URLQueryItem(name: "x-error", value: "jibunkit://mini-app/builder?destination=shortcut-setup"),
+        ])
+    }
+
+    func testShortcutErrorCallbackParsesErrorMessage() throws {
+        let withMessage = try XCTUnwrap(URL(string: "jibunkit://mini-app/builder?destination=shortcut-setup&errorMessage=Shortcut%20not%20found"))
+        XCTAssertEqual(BuiltIPA.shortcutError(from: withMessage), "Shortcut not found")
+
+        let withoutMessage = try XCTUnwrap(URL(string: "jibunkit://mini-app/builder?destination=shortcut-setup"))
+        XCTAssertEqual(BuiltIPA.shortcutError(from: withoutMessage), "")
+
+        let unrelated = try XCTUnwrap(URL(string: "jibunkit://mini-app/counter?destination=shortcut-setup"))
+        XCTAssertNil(BuiltIPA.shortcutError(from: unrelated))
     }
 }

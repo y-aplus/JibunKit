@@ -15,6 +15,9 @@ on:
         description: Attach the IPA to a prerelease and print its direct link
         type: boolean
         default: true
+      exclude_features:
+        description: Comma-separated Feature IDs to omit from this build (e.g. counter,reminder)
+        default: ""
 
 permissions:
   contents: read
@@ -53,8 +56,23 @@ jobs:
 
       - name: Generate and build
         shell: bash
+        env:
+          TUIST_EXCLUDED_FEATURES: ${{ inputs.exclude_features }}
         run: |
           set -euo pipefail
+          if [[ -n "$TUIST_EXCLUDED_FEATURES" ]]; then
+            IFS=',' read -ra excluded_ids <<< "$TUIST_EXCLUDED_FEATURES"
+            for raw_id in "${excluded_ids[@]}"; do
+              id="${raw_id#"${raw_id%%[![:space:]]*}"}"
+              id="${id%"${id##*[![:space:]]}"}"
+              [[ -z "$id" ]] && continue
+              if [[ ! "$id" =~ ^[a-z][a-z0-9._-]*$ ]]; then
+                echo "Invalid Feature ID in exclude_features: $id" >&2
+                exit 1
+              fi
+            done
+            echo "Excluded features: $TUIST_EXCLUDED_FEATURES" >> "$GITHUB_STEP_SUMMARY"
+          fi
           tuist generate --no-open
           status=0
           xcodebuild build \
@@ -133,6 +151,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: build-${{ github.run_id }}
+      EXCLUDED_FEATURES: ${{ inputs.exclude_features }}
     steps:
       - name: Create the prerelease with IPA and symbol files
         shell: bash
@@ -157,9 +176,13 @@ jobs:
           else
             echo "::warning::No symbol files to attach."
           fi
+          notes="Built from $GITHUB_SHA by run $GITHUB_RUN_ID (quick build, no tests). SHA-256: $sha"
+          if [[ -n "$EXCLUDED_FEATURES" ]]; then
+            notes="$notes Excluded features: $EXCLUDED_FEATURES"
+          fi
           gh release create "$TAG" "${assets[@]}" \
             --prerelease --target "$GITHUB_SHA" --title "$TAG" \
-            --notes "Built from $GITHUB_SHA by run $GITHUB_RUN_ID (quick build, no tests). SHA-256: $sha"
+            --notes "$notes"
           echo "Direct IPA link: https://github.com/$GH_REPO/releases/download/$TAG/JibunKit.ipa" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove older build prereleases

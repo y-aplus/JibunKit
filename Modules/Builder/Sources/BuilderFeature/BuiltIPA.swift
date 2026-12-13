@@ -20,19 +20,56 @@ public enum BuiltIPAError: Error, Equatable, LocalizedError {
     }
 }
 
+/// Navigation routes handled by `BuilderRootView`.
+public enum BuilderRoute: Hashable, Sendable {
+    case shortcutSetup
+}
+
 /// The IPA of the last build requested in Build. The Shortcuts action that
 /// passes it to SideStore reads it from here, without the Build screen.
 public enum BuiltIPA {
     /// The name of the shortcut that Build runs to install with SideStore.
     public static var shortcutName: String { BuilderText.localized("Install JibunKit") }
 
+    /// Callback destination returned by Shortcuts when `Install with SideStore` fails.
+    public static let shortcutSetupDestination = "shortcut-setup"
+
+    /// Deep link passed to Shortcuts' `x-error` parameter.
+    public static var shortcutErrorCallbackURL: URL {
+        URL(string: "jibunkit://mini-app/builder?destination=\(shortcutSetupDestination)")!
+    }
+
     /// Opens the Shortcuts app and runs the shortcut named `name`.
-    public static func shortcutURL(named name: String) -> URL {
+    /// When `errorURL` is given, uses `x-callback-url` so Shortcuts returns to
+    /// JibunKit if the shortcut does not exist or fails.
+    public static func shortcutURL(named name: String, errorURL: URL? = nil) -> URL {
         var components = URLComponents()
         components.scheme = "shortcuts"
-        components.host = "run-shortcut"
-        components.queryItems = [URLQueryItem(name: "name", value: name)]
+        if let errorURL {
+            components.host = "x-callback-url"
+            components.path = "/run-shortcut"
+            components.queryItems = [
+                URLQueryItem(name: "name", value: name),
+                URLQueryItem(name: "x-error", value: errorURL.absoluteString),
+            ]
+        } else {
+            components.host = "run-shortcut"
+            components.queryItems = [URLQueryItem(name: "name", value: name)]
+        }
         return components.url!
+    }
+
+    /// Parses a callback URL returned from Shortcuts' `x-error` parameter.
+    /// Returns `nil` when `url` is not Builder's shortcut-setup callback.
+    public static func shortcutError(from url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "jibunkit",
+              components.host?.lowercased() == "mini-app",
+              components.path == "/builder",
+              let items = components.queryItems,
+              items.contains(where: { $0.name == "destination" && $0.value == shortcutSetupDestination })
+        else { return nil }
+        return items.first(where: { $0.name == "errorMessage" })?.value ?? ""
     }
 
     /// Where the IPA of `run` is kept.

@@ -6,7 +6,7 @@ A mini app that builds this JibunKit's IPA from the phone. It starts the reposit
 
 1. In JibunKit, open **Build** and enter the repository your JibunKit is built from as `OWNER/REPO` (your own derived repository, not upstream JibunKit unless you build from it) and the branch (default `main`).
 2. Tap **Create a Token on GitHub**. It opens GitHub's form for a new fine-grained personal access token with your account as the resource owner, **Actions: Read and write** and **Contents: Read-only** filled in, using GitHub's [URL parameters](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). GitHub cannot pre-select a repository: under **Repository access**, choose **Only select repositories** and that repository. Adjust the expiration if you like, generate the token and copy it.
-3. Paste the token into Build and tap **Save**.
+3. Paste the token into Build and tap **Save**. Once configured, repository settings move to the gear button in the navigation bar.
 
 To create the token on another device, open `https://github.com/settings/personal-access-tokens/new?name=JibunKit+Build&actions=write&contents=read` and choose the same settings.
 
@@ -22,7 +22,7 @@ Tap **Build the IPA**. The app may be closed while GitHub builds, which usually 
 2. In the search field at the bottom, search for JibunKit and add **Get the Built JibunKit IPA**. It follows the last build requested in Build, downloads its IPA if this phone does not have it yet and returns it. It stops with a message when nothing is set up, the build has not finished or it failed. Its text is English in every language.
 3. Search for SideStore and add its **Install** action (**Install IPA File**). Touch and hold its IPA File and choose the first action's result; tapping IPA File only opens the Files picker. When connected, the Install action shows **Get the Built JibunKit IPA** under it.
 
-The shortcut can also be run on its own, from the Home Screen or Siri, once a build has been requested. The steps are also under **Set Up Install with SideStore** in Build.
+The shortcut can also be run on its own, from the Home Screen or Siri, once a build has been requested. If **Install with SideStore** cannot find the shortcut, Build opens the setup guide automatically (it is also available from **Settings**).
 
 Without the shortcut, tap **Download the IPA**, then **Share the IPA**. In the 2026-10-12 device check SideStore was listed in the share sheet but tapping it did nothing; choosing **Save to Files** and adding the IPA with SideStore's **+** button installed it.
 
@@ -30,9 +30,13 @@ The quick build runs no tests. A failed run shows a link to its page on GitHub.
 
 ## Newer builds
 
-An IPA built on GitHub records the run that built it and its commit in the app's Info.plist (`JibunKitBuildRunID` and `JibunKitBuildCommit`, written by `Tools/package-ipa.sh`). Each time the screen opens, Build looks for a `build-RUN_ID` prerelease with an IPA that a later successful run of the branch in the settings published, for example a build started from a computer with `python3 Tools/build-ipa.py`. When it finds one, Build says so at the top; **Use This Build** makes it the last build, so **Download the IPA**, **Install with SideStore** and the shortcut use it. The footer names this app's build.
+An IPA built on GitHub records the run that built it and its commit in the app's Info.plist (`JibunKitBuildRunID` and `JibunKitBuildCommit`, written by `Tools/package-ipa.sh`). Each time the screen opens, Build looks for a `build-RUN_ID` prerelease with an IPA that a later successful run of the branch in the settings published, for example a build started from a computer with `python3 Tools/build-ipa.py`. When it finds one, **Install with SideStore** and **Download the IPA** use it directly.
 
 An app built elsewhere, such as from Xcode, has no run ID, and Build does not look. Nothing runs in the background, and iOS does not let the app replace itself: installing stays a step in SideStore or AltStore.
+
+## Choosing apps to include
+
+Open **Apps & Features** to toggle which Features (including the bundled **Counter** and **Reminder** samples, and connected Features under `Modules/`) are included in the next build. **Builder** stays enabled so this device can continue requesting builds. Selections are saved on the device and passed to **Build IPA (quick)** via `exclude_features` (`TUIST_EXCLUDED_FEATURES`) without committing changes to the repository. From a computer, pass `--exclude counter,reminder` to `python3 Tools/build-ipa.py`.
 
 ## Upstream changes
 
@@ -42,7 +46,7 @@ A derived repository is not a GitHub fork, so GitHub cannot compare the two dire
 
 ## Import Features from other repositories
 
-Under **Features from Other Repositories**, tap **Import a Feature** and enter the repository (`OWNER/REPO` means GitHub, or a full Git URL) and, if needed, a branch, tag or commit, the Feature's directory in the repository and a name under `Modules/`. Builder starts the repository's **Import Feature** workflow (`.github/workflows/import-feature.yml`). It runs `python3 Tools/jibunkit-feature.py add` on GitHub, which copies the Feature, records the commit in `JibunKitImports.json` and connects it, and commits the result to the branch set below; this takes about a minute, and Builder follows it while the screen is open. When it has finished, open **Report** to see what the Feature brings: its Swift packages, precompiled code, code that runs during the build, build requirements and `check` findings ([details](../../docs/mini-apps.md#importing-a-feature-from-another-repository)). Then build the IPA as above.
+Under **Apps & Features**, tap **Import a Feature** and enter the repository (`OWNER/REPO` means GitHub, or a full Git URL) and, if needed, a branch, tag or commit, the Feature's directory in the repository and a name under `Modules/`. Builder starts the repository's **Import Feature** workflow (`.github/workflows/import-feature.yml`). It runs `python3 Tools/jibunkit-feature.py add` on GitHub, which copies the Feature, records the commit in `JibunKitImports.json` and connects it, and commits the result to the branch set below; this takes about a minute, and Builder follows it while the screen is open. When it has finished, open **Report** to see what the Feature brings: its Swift packages, precompiled code, code that runs during the build, build requirements and `check` findings ([details](../../docs/mini-apps.md#importing-a-feature-from-another-repository)). Then build the IPA as above.
 
 The imported Features are listed from the branch's `JibunKitImports.json`. Tap one to **Update** it to the newest commit of its recorded branch or tag, or to **Remove** it. To delete the data a Feature saved on the phone, do that in **Manage Mini Apps** before installing a build without it.
 

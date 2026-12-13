@@ -193,10 +193,27 @@ final class AppNavigation {
 
     func showList() { select(nil) }
 
+    /// Shortcuts appends `errorMessage` / `errorCode` to `x-error` callbacks.
+    /// Strip only those standard callback error fields before handing the link
+    /// to `MiniAppLink.resolveRoute`, keeping `MiniAppLink` itself strict.
+    private func resolveCallbackErrorRoute(_ url: URL) -> MiniAppRoute? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let items = components.queryItems, !items.isEmpty else { return nil }
+        let allowedCallbackFields: Set<String> = ["errorMessage", "errorCode"]
+        let nonDestination = items.filter { $0.name != "destination" }
+        guard !nonDestination.isEmpty,
+              nonDestination.allSatisfy({ allowedCallbackFields.contains($0.name) }) else { return nil }
+        let destinations = items.filter { $0.name == "destination" }
+        components.queryItems = destinations.isEmpty ? nil : destinations
+        guard let sanitized = components.url else { return nil }
+        return MiniAppLink.resolveRoute(sanitized, registeredIDs: MiniAppRegistry.registeredIDs)
+    }
+
     func openURL(_ url: URL) {
         if url.isFileURL { receiveExternalFile(url); return }
         if url.scheme?.lowercased() == "jibunkit" {
-            if let route = MiniAppLink.resolveRoute(url, registeredIDs: MiniAppRegistry.registeredIDs) {
+            if let route = MiniAppLink.resolveRoute(url, registeredIDs: MiniAppRegistry.registeredIDs)
+                ?? resolveCallbackErrorRoute(url) {
                 open(route)
             }
             return

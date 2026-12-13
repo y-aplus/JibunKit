@@ -85,9 +85,21 @@ extension ModuleFeatures {
     /// Applies `excludedIDs` for bundled sample Features (`counter`, `reminder`)
     /// to the host app and widget targets without altering the manifest layout.
     public static func applyingBundledExclusions(to project: Project) -> Project {
-        var updated = project
-        updated.targets = applyingBundledExclusions(to: project.targets)
-        return updated
+        let updatedTargets = applyingBundledExclusions(to: project.targets)
+        guard updatedTargets != project.targets else { return project }
+        return Project(
+            name: project.name,
+            organizationName: project.organizationName,
+            classPrefix: project.classPrefix,
+            options: project.options,
+            packages: project.packages,
+            settings: project.settings,
+            targets: updatedTargets,
+            schemes: project.schemes,
+            fileHeaderTemplate: project.fileHeaderTemplate,
+            additionalFiles: project.additionalFiles,
+            resourceSynthesizers: project.resourceSynthesizers
+        )
     }
 
     public static func applyingBundledExclusions(to targets: [Target]) -> [Target] {

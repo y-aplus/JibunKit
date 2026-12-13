@@ -19,15 +19,24 @@ final class ContinuingSurfaceStatus {
     var pending: Set<MiniAppID> = []
 }
 
+#if JIBUNKIT_EXCLUDE_COUNTER
+private enum CounterMiniApp {
+    @MainActor
+    static let definition: MiniAppDefinition? = nil
+}
+#endif
+#if JIBUNKIT_EXCLUDE_REMINDER
+private enum ReminderMiniApp {
+    @MainActor
+    static let definition: MiniAppDefinition? = nil
+}
+#endif
+
 @MainActor
 enum MiniAppRegistry {
     static let all = makeRegistry([
-#if !JIBUNKIT_EXCLUDE_COUNTER
         CounterMiniApp.definition,
-#endif
-#if !JIBUNKIT_EXCLUDE_REMINDER
         ReminderMiniApp.definition,
-#endif
     ])
 
     static let consents = MiniAppConsentStore(defaults: .standard)
@@ -247,9 +256,9 @@ enum MiniAppRegistry {
     /// Features under Modules/ that declare JibunKitFeature.json follow the
     /// hand-registered ones; see Tools/jibunkit-feature.py.
     private static func makeRegistry(
-        _ registered: [MiniAppDefinition]
+        _ registered: [MiniAppDefinition?]
     ) -> [MiniAppDefinition] {
-        validated(registered + ModuleFeatureRegistry.definitions)
+        validated(registered.compactMap { $0 } + ModuleFeatureRegistry.definitions)
     }
 
     private static func validated(

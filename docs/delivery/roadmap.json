@@ -14,7 +14,7 @@
   "milestones": {
     "1.3.0": {
       "title": "Self-Hosted Builder, Cloud Diagnostics, and Post-1.2 Stabilization",
-      "status": "in-progress",
+      "status": "complete",
       "theme": "Consolidate unreleased Builder, diagnostics, external Feature tooling, and foreground BLE/Location fixes into a device-verified release.",
       "units": [
         "R13-1",
@@ -68,7 +68,7 @@
     {
       "id": "R13-1",
       "milestone": "1.3.0",
-      "state": "implemented-pending-device",
+      "state": "complete",
       "title": "Post-1.2 Builder, Diagnostics, and External Feature Tooling",
       "summary": "Consolidates Modules/Builder, Tools/build-ipa.py, Tools/compile-check.py, smoke-test.yml Launch check, MetricKit Crash Reports + Tools/symbolicate-crash.py, jibunkit-feature.py add/update/remove/inspect/migrate + draft workflows, AGENTS.md, localized bundled Counter/Reminder, and build-time feature selection (exclude_features).",
       "issues": [],
@@ -110,7 +110,7 @@
     {
       "id": "R13-2",
       "milestone": "1.3.0",
-      "state": "implemented-pending-device",
+      "state": "complete",
       "title": "Builder Foreground Newer-Build Detection",
       "summary": "Records JibunKitBuildRunID and JibunKitBuildCommit in IPA Info.plist and checks for newer published builds on screen open in Modules/Builder (commit 98e57a0). Background polling/prefetch (Step 3) is intentionally not adopted to keep Builder zero-capability and zero-background-mode.",
       "issues": [
@@ -146,9 +146,9 @@
     {
       "id": "R13-3",
       "milestone": "1.3.0",
-      "state": "implemented-pending-device",
+      "state": "complete-unverified-on-device",
       "title": "Location One-Time Fix, Significant-Change, and Visit Monitoring",
-      "summary": "Adds requestLocation(desiredAccuracy:), startMonitoring(.significantChanges), and startMonitoring(.visits) to MiniAppLocationService with shared persisted reconnection and owner-scoped cleanup (commit a1ad517).",
+      "summary": "Adds requestLocation(desiredAccuracy:), startMonitoring(.significantChanges), and startMonitoring(.visits) to MiniAppLocationService with shared persisted reconnection and owner-scoped cleanup (commit a1ad517). Shipped in 1.3.0 with 33/33 unit tests (MiniAppLocationCoordinatorTests); remains explicitly unverified on a physical device.",
       "issues": [
         20
       ],
@@ -182,7 +182,7 @@
     {
       "id": "R13-4",
       "milestone": "1.3.0",
-      "state": "implemented-pending-device",
+      "state": "complete",
       "title": "Foreground-Only Bluetooth Service Without bluetooth-central",
       "summary": "Passes CBCentralManagerOptionRestoreIdentifierKey only when Info.plist declares bluetooth-central in UIBackgroundModes, preventing NSInternalInconsistencyException crashes for foreground-only BLE Features (commit c948ff4).",
       "issues": [

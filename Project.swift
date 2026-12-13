@@ -2,8 +2,8 @@ import ProjectDescription
 import ProjectDescriptionHelpers
 import CoreSpotlight
 
-let appShortVersion: Plist.Value = "1.2.0"
-let appBuildVersion: Plist.Value = "18"
+let appShortVersion: Plist.Value = "1.3.0"
+let appBuildVersion: Plist.Value = "19"
 let sharedEntitlements: [String: Plist.Value] = [
     "com.apple.security.application-groups": ["group.com.jibunkit.shared"],
 ]

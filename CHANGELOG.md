@@ -4,7 +4,9 @@
 
 ## [Unreleased]
 
-- `MiniAppCoreBluetoothCentral` now passes `CBCentralManagerOptionRestoreIdentifierKey` only when the host's `Info.plist` declares `bluetooth-central` in `UIBackgroundModes`, fixing an immediate CoreBluetooth crash (`NSInternalInconsistencyException`) when a foreground-only Feature uses `MiniAppBluetoothService` in a host without that background mode. Without `bluetooth-central`, `MiniAppBluetoothCoordinator.shared` and `MiniAppBluetoothService` report `supportsStateRestoration == false` and `prepareRestoration(admitted:onRestore:)` returns without constructing a manager, while foreground scanning and connections work normally. Not yet checked on a device.
+## [1.3.0] — 2026-12-13
+
+- `MiniAppCoreBluetoothCentral` now passes `CBCentralManagerOptionRestoreIdentifierKey` only when the host's `Info.plist` declares `bluetooth-central` in `UIBackgroundModes`, fixing an immediate CoreBluetooth crash (`NSInternalInconsistencyException`) when a foreground-only Feature uses `MiniAppBluetoothService` in a host without that background mode. Without `bluetooth-central`, `MiniAppBluetoothCoordinator.shared` and `MiniAppBluetoothService` report `supportsStateRestoration == false` and `prepareRestoration(admitted:onRestore:)` returns without constructing a manager, while foreground scanning and connections work normally. Checked on a device in a derived host without `bluetooth-central`.
 - `MiniAppLocationService` adds one-time fixes (`requestLocation(desiredAccuracy:)`), significant-change monitoring and visit monitoring (`startMonitoring(.significantChanges)`, `startMonitoring(.visits)`), so a Feature no longer needs its own `CLLocationManager` for them. The two monitors are shared by all Features, persisted like geofences and started again from `reconnectPersistedMonitoring()` during launch, so the events that relaunched the app reach the Feature through `receiveMonitorEvent`. Removing the Feature or revoking its consent stops them with its geofences. `MiniAppLocationEvent` is unchanged; native clients that predate these APIs report them unavailable. Not yet checked on a device.
 - IPAs built on GitHub record the run and commit that built them in the app's Info.plist (`JibunKitBuildRunID`, `JibunKitBuildCommit`). The **Build** mini app uses it to say when the branch has a newer published build than the running app, for example one built from a computer, and **Use This Build** makes it the build that the download, **Install with SideStore** and the shortcut use. Build checks each time its screen opens.
 - Adds `AGENTS.md` for coding agents, with `CLAUDE.md` importing it. It tells an agent whether it is in JibunKit or a derived host, what to read, which files a derived host changes, to report bugs in upstream code instead of fixing them locally, and which checks to run after changing a Feature. A derived host keeps its own rules in `docs-local/AGENTS.md`. [Updating](docs/updating.md) now lists `Tools/`, templates and tests as foundation-owned and says how to handle bugs found there.
@@ -261,7 +263,8 @@
 
 - App Shortcutからの加算が整数範囲を超える場合、processを停止せず保存値を維持してerrorを返すようにした。
 
-[Unreleased]: https://github.com/y-aplus/JibunKit/compare/1.2.0...HEAD
+[Unreleased]: https://github.com/y-aplus/JibunKit/compare/1.3.0...HEAD
+[1.3.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.3.0
 [1.2.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.2.0
 [1.1.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.1.0
 [1.0.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.0.0

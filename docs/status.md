@@ -1,6 +1,11 @@
 # Release and development status
 
-Updated 2026-10-11. **Stable: 1.2.0/build18**, published on 2026-10-11. It adds Module Features connected through `JibunKitFeature.json`, host screens in the device language, the Show Mini Apps Focus filter and Feature-configured data scanners, listed in the [release notes](releases/release-notes-1.2.0.md).
+Updated 2026-12-13. **Release candidate: 1.3.0/build19**, not yet published. It adds the **Build** mini app and one-command IPA builds, external Feature import/inspect/migrate tooling, Simulator launch checks and MetricKit crash reports, localized bundled Features, foreground-only BLE without `bluetooth-central`, and `MiniAppLocationService` one-time fix / significant-change / visit monitoring, listed in the [candidate release notes](releases/release-notes-1.3.0.md).
+
+- Pre-release verification on product source `b70b282668b506c14272a6dff3b57e8b719281e8` (CI runs `49075082385`, `49075084216`, `49075086035`) and physical-device checks on 2026-12-13 are in the [1.3.0 verification record](verification/2026-12-13-1.3-release.md).
+- Not device-checked: `MiniAppLocationService` one-time fix, significant-change monitoring and visit monitoring (unit-tested `33/33` only), Core Motion concurrent raw sensors, notification silencing by the Focus filter, and the notification Service and Content extensions.
+
+**Stable: 1.2.0/build18**, published on 2026-10-11. It adds Module Features connected through `JibunKitFeature.json`, host screens in the device language, the Show Mini Apps Focus filter and Feature-configured data scanners, listed in the [release notes](releases/release-notes-1.2.0.md).
 
 - Build source `3064db571945f37f25c9805d4e73e9376bb5e674`, run 38116133109; IPA 5,348,298 bytes, SHA-256 `43c69940e6694d78e1f9a236dab8ed091c9fb95512c7d36e56d67c75e497d9a6`. Candidate tests, the intermittent web data UI test, the device checks and their limits are in the [verification record](verification/2026-10-11-1.2-release.md).
 - Not device-checked: notification silencing by the Focus filter (the test device's Focus did not silence JibunKit even without it), and the notification Service and Content extensions.

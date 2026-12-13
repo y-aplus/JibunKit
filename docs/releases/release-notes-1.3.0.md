@@ -33,6 +33,8 @@ Previous stable release: 1.2.0. This release brings phone-first IPA building and
 
 ## Verification and limits
 
+Release IPA: 5,993,241 bytes, SHA-256 `adac899e8fd033a507a4077bb06d7d31ef1168079caecbb81f875f6e2000c781`, built from `1dc9eb6`.
+
 See the [verification record](../verification/2026-12-13-1.3-release.md).
 
 - **Verified on CI and Simulator**: Core (`476` executed, `2` existing Keychain skips, `0` failures), `BuilderFeatureTests` (`43/43`), `RecordsFeatureTests` (`11/11`), native checks, Release iOS IPA checks, and Simulator **Launch check** (`home`, `counter`, `reminder`, `builder` all `OK`).

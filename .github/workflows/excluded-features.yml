@@ -1,0 +1,57 @@
+name: Verify excluded features
+
+# Regression check for build-time bundled Feature exclusions
+# (`TUIST_EXCLUDED_FEATURES` with `counter` and/or `reminder`).
+# Verifies that `tuist dump` emits a single valid JSON manifest,
+# `tuist generate --no-open` succeeds, and `xcodebuild build` for
+# `JibunKit-App` (Release, generic/platform=iOS, unsigned) passes
+# across `counter,reminder`, `counter`, `reminder`, and empty (default).
+on:
+  workflow_dispatch:
+    inputs:
+      patterns:
+        description: Semicolon-separated TUIST_EXCLUDED_FEATURES values to test
+        default: "counter,reminder;counter;reminder;"
+  pull_request:
+    paths:
+      - Project.swift
+      - Tuist/ProjectDescriptionHelpers/**
+      - Sources/JibunKit/MiniAppRegistry.swift
+      - Sources/JibunKit/AddCounterValueIntent.swift
+      - Sources/JibunKitWidget/CounterWidget.swift
+      - Tools/verify-excluded-features.py
+      - .github/workflows/excluded-features.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Xcode 26.6 (TUIST_EXCLUDED_FEATURES matrix)
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      TUIST_VERSION: "4.207.0"
+      TUIST_SHA256: 583fec75cc187bb84a30509ba5afe7455607547be0917fdcf5899a7ef338305e
+      PATTERNS: ${{ inputs.patterns || 'counter,reminder;counter;reminder;' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Xcode, Tuist and build caches
+        uses: ./.github/actions/setup-build-tools
+        with:
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          cache-scope: excluded-features
+
+      - name: Verify manifest generation and Release builds across exclusion patterns
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 Tools/verify-excluded-features.py \
+            --patterns "$PATTERNS" \
+            --derived-data "$RUNNER_TEMP/DerivedData" \
+            --source-packages "$RUNNER_TEMP/SourcePackages"

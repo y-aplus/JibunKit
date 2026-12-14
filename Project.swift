@@ -134,7 +134,7 @@ if let content = EnabledFeatureBuildRequirements.notificationContent {
     ))
 }
 
-let project = ModuleFeatures.applyingBundledExclusions(to: Project(
+let project = ModuleFeatures.makeProject(
     name: "JibunKit",
     packages: [.package(path: ".")] + ModuleFeatures.packages,
     settings: .settings(base: ["SWIFT_VERSION": "6.0"]),
@@ -238,4 +238,4 @@ let project = ModuleFeatures.applyingBundledExclusions(to: Project(
     // Code reads strings and assets through SwiftUI and String(localized:).
     // Generated accessors would also turn English keys into Swift names.
     resourceSynthesizers: []
-))
+)

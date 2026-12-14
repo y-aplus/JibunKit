@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Fixes `tuist generate` failing with a corrupted manifest JSON error when `exclude_features` (`TUIST_EXCLUDED_FEATURES`) includes `counter` or `reminder`. `Project.swift` now constructs the Tuist `Project` once through `ModuleFeatures.makeProject(...)` after applying bundled exclusions to `targets`, instead of instantiating `Project(...)` twice (each of which dumped manifest JSON to stdout). Adds `Tools/verify-excluded-features.py`, `.github/workflows/excluded-features.yml`, and local manifest/verifier unit tests to continuously verify non-empty `TUIST_EXCLUDED_FEATURES` combinations.
+
 ## [1.3.0] — 2026-12-13
 
 - `MiniAppCoreBluetoothCentral` now passes `CBCentralManagerOptionRestoreIdentifierKey` only when the host's `Info.plist` declares `bluetooth-central` in `UIBackgroundModes`, fixing an immediate CoreBluetooth crash (`NSInternalInconsistencyException`) when a foreground-only Feature uses `MiniAppBluetoothService` in a host without that background mode. Without `bluetooth-central`, `MiniAppBluetoothCoordinator.shared` and `MiniAppBluetoothService` report `supportsStateRestoration == false` and `prepareRestoration(admitted:onRestore:)` returns without constructing a manager, while foreground scanning and connections work normally. Checked on a device in a derived host without `bluetooth-central`.

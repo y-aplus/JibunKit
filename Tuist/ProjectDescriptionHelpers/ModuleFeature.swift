@@ -82,23 +82,36 @@ extension ModuleFeatures {
         !excludedIDs.contains("counter") || !included.flatMap(\.widgets).isEmpty
     }
 
-    /// Applies `excludedIDs` for bundled sample Features (`counter`, `reminder`)
-    /// to the host app and widget targets without altering the manifest layout.
-    public static func applyingBundledExclusions(to project: Project) -> Project {
-        let updatedTargets = applyingBundledExclusions(to: project.targets)
-        guard updatedTargets != project.targets else { return project }
-        return Project(
-            name: project.name,
-            organizationName: project.organizationName,
-            classPrefix: project.classPrefix,
-            options: project.options,
-            packages: project.packages,
-            settings: project.settings,
-            targets: updatedTargets,
-            schemes: project.schemes,
-            fileHeaderTemplate: project.fileHeaderTemplate,
-            additionalFiles: project.additionalFiles,
-            resourceSynthesizers: project.resourceSynthesizers
+    /// Constructs the host `Project` after applying `excludedIDs` for bundled
+    /// sample Features (`counter`, `reminder`) to `targets`.
+    ///
+    /// Tuist's `Project.init` dumps the manifest JSON to stdout when evaluated,
+    /// so `Project(...)` must be initialized only once per manifest load.
+    public static func makeProject(
+        name: String,
+        organizationName: String? = nil,
+        classPrefix: String? = nil,
+        options: Project.Options = .options(),
+        packages: [Package] = [],
+        settings: Settings? = nil,
+        targets: [Target] = [],
+        schemes: [Scheme] = [],
+        fileHeaderTemplate: FileHeaderTemplate? = nil,
+        additionalFiles: [FileElement] = [],
+        resourceSynthesizers: [ResourceSynthesizer] = .default
+    ) -> Project {
+        Project(
+            name: name,
+            organizationName: organizationName,
+            classPrefix: classPrefix,
+            options: options,
+            packages: packages,
+            settings: settings,
+            targets: applyingBundledExclusions(to: targets),
+            schemes: schemes,
+            fileHeaderTemplate: fileHeaderTemplate,
+            additionalFiles: additionalFiles,
+            resourceSynthesizers: resourceSynthesizers
         )
     }
 

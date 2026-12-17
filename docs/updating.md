@@ -67,6 +67,29 @@ If a device has already begun A's schema migration, do not assume old code can r
 
 Consent, disable/remove, and owned presentations shipped in 0.7.0. Follow [feature management](guides/feature-management.md), [feature consent](guides/feature-consent.md), [owned-data removal](guides/feature-data-removal.md), and [feature-owned presentations](guides/feature-owned-presentations.md). Restoring a backup must not silently re-enable a removed feature or approve consent.
 
+## Syncing upstream automatically (`Tools/sync-upstream.py` and Actions)
+
+A derived host with a clean working tree can fetch, merge, regenerate `Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift`, and run local checks in one command without a pre-configured `upstream` Git remote:
+
+```bash
+python3 Tools/sync-upstream.py --dry-run
+python3 Tools/sync-upstream.py --push
+```
+
+- `--dry-run` (or `--plan`) runs a trial merge and the fast repository checks (`Tools/jibunkit-feature.py sync --check`, `Tools/check-localization.py`, and `Tools/check-doc-links.py`), reports how many upstream commits would be merged and whether `.github/workflows/` changes, then aborts cleanly without changing `HEAD` or the working tree.
+- Default mode merges `--upstream` (default `y-aplus/JibunKit`) at `--ref` (default `main`) with `--no-ff`, deterministically regenerates `Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift` even when only that generated file conflicted, runs the fast checks, and commits the merge (or leaves it staged with `--no-commit`). Any real conflict or failed check aborts the merge cleanly and lists the conflicting files.
+- `--push` pushes the merged commit to `origin` (using `gh auth git-credential` when `origin` is a GitHub HTTPS remote and `gh` is available).
+
+On GitHub Actions (or from the phone via **Build** -> **Sync Upstream**), the **Sync Upstream** workflow (`.github/workflows/sync-upstream.yml`) runs a fast `plan` job on Linux first, verifies the pinned upstream commit in a read-only macOS job (`verify_mode`: `launch` Simulator smoke test by default, `compile` unsigned iOS compile check, or `fast` local checks only), and pushes to the branch only after verification passes.
+
+### Workflow file updates (`JIBUNKIT_WORKFLOW_TOKEN`)
+
+GitHub Actions' default `GITHUB_TOKEN` cannot push commits that modify files under `.github/workflows/`. When an upstream update changes workflow files, the `plan` job stops before starting a macOS build unless the derived repository defines a secret named `JIBUNKIT_WORKFLOW_TOKEN`:
+
+1. Create a fine-grained personal access token scoped to the derived repository with **Contents: Read and write** and **Workflows: Read and write**.
+2. Save it in the derived repository under **Settings -> Secrets and variables -> Actions** as `JIBUNKIT_WORKFLOW_TOKEN`.
+3. Alternatively, sync from a computer with `python3 Tools/sync-upstream.py --push` (with `gh auth refresh -h github.com -s workflow` if needed).
+
 ## Before merging an upstream foundation update
 
 1. Inspect the tree and commit personal changes in meaningful units.

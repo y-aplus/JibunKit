@@ -124,4 +124,6 @@
 "upstream: %@" = "upstream: %@";
 "upstream" = "upstream";
 "Enter the upstream as OWNER/REPO, or leave it empty." = "upstreamはOWNER/REPO形式で入力するか、空欄にしてください。";
+"Sync Upstream" = "upstreamを取り込む";
+"Sync upstream" = "upstreamの取り込み";
 "Newer build available (%@ %@)" = "新しいビルドあり（%@ %@）";

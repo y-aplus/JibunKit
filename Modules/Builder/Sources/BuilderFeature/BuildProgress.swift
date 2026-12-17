@@ -106,6 +106,7 @@ extension FeatureImportOperation {
         switch self {
         case .add, .update, .remove, .inspect: true
         case .migrate, .connect, .launch: false
+        case let .syncUpstream(_, _, verifyMode): verifyMode == "fast"
         }
     }
 }

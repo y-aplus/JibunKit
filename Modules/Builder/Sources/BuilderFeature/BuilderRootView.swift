@@ -216,14 +216,14 @@ public struct BuilderRootView: View {
                 }
             }
             .accessibilityIdentifier("builder.features")
-            if let request = model.state.importRequest {
+            if let request = model.state.importRequest, !request.operation.isUpstreamSync {
                 ImportStatusView(request: request, screenshots: model.screenshots)
             }
         }
     }
 
     @ViewBuilder private var upstreamSection: some View {
-        if let status = model.upstreamStatus, status.newCommits == 0 {
+        if let status = model.upstreamStatus, !status.hasUnmergedChanges {
             Section {
                 HStack {
                     Label { Text("upstream up to date", bundle: .module) } icon: {
@@ -233,6 +233,9 @@ public struct BuilderRootView: View {
                         Spacer()
                         Text(verbatim: release).foregroundStyle(.secondary)
                     }
+                }
+                if let request = model.state.importRequest, request.operation.isUpstreamSync {
+                    ImportStatusView(request: request, screenshots: [])
                 }
             }
             .accessibilityIdentifier("builder.upstream")
@@ -252,6 +255,11 @@ public struct BuilderRootView: View {
                     if let release = status.latestRelease {
                         LabeledContent { Text(verbatim: release) } label: { Text("Latest release", bundle: .module) }
                     }
+                    Button { Task { await model.startUpstreamSync() } } label: {
+                        Label { Text("Sync Upstream", bundle: .module) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }
+                    }
+                    .disabled(!model.canImport)
+                    .accessibilityIdentifier("builder.syncUpstream")
                     Link(destination: status.changesURL) { Text("View changes on GitHub", bundle: .module) }
                 } else if let error = model.upstreamError {
                     Text(verbatim: error).foregroundStyle(.red)
@@ -260,6 +268,9 @@ public struct BuilderRootView: View {
                         ProgressView()
                         Text("Checking upstream", bundle: .module)
                     }
+                }
+                if let request = model.state.importRequest, request.operation.isUpstreamSync {
+                    ImportStatusView(request: request, screenshots: [])
                 }
             } header: {
                 Text("upstream: \(model.upstream.slug)", bundle: .module)
@@ -309,6 +320,8 @@ public struct BuilderRootView: View {
         case let .launch(draft):
             return draft.isEmpty ? String(localized: "Simulator check", bundle: .module)
                                  : String(localized: "Simulator check of \(draft)", bundle: .module)
+        case .syncUpstream:
+            return String(localized: "Sync upstream", bundle: .module)
         }
     }
 }
@@ -364,7 +377,7 @@ private struct BuilderFeaturesView: View {
             }
 
             Section {
-                if let request = model.state.importRequest {
+                if let request = model.state.importRequest, !request.operation.isUpstreamSync {
                     ImportStatusView(request: request, screenshots: model.screenshots)
                 }
                 ForEach(model.imported) { feature in

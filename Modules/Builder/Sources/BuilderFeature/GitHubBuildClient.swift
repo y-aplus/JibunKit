@@ -179,6 +179,9 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
     /// Opens every mini app in the iOS Simulator and takes screenshots; with a
     /// draft name, connects that draft for the check only. Commits nothing.
     case launch(draft: String)
+    /// Fetches and merges upstream JibunKit changes into the branch after
+    /// verification (`launch`, `compile` or `fast`).
+    case syncUpstream(upstream: String, ref: String, verifyMode: String)
 
     public var workflow: String {
         switch self {
@@ -187,14 +190,21 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
         case .migrate: GitHubBuildClient.migrateWorkflow
         case .connect: GitHubBuildClient.connectWorkflow
         case .launch: GitHubBuildClient.launchWorkflow
+        case .syncUpstream: GitHubBuildClient.syncUpstreamWorkflow
         }
+    }
+
+    /// Whether this operation syncs upstream JibunKit into the host branch.
+    var isUpstreamSync: Bool {
+        if case .syncUpstream = self { return true }
+        return false
     }
 
     /// Whether the run may attach screenshots to a `launch-RUN_ID` prerelease.
     var takesScreenshots: Bool {
         switch self {
         case .migrate, .launch: true
-        case .add, .update, .remove, .inspect, .connect: false
+        case .add, .update, .remove, .inspect, .connect, .syncUpstream: false
         }
     }
 
@@ -206,6 +216,7 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
         case .migrate: "Migrate App"
         case .connect: "Connect Draft"
         case .launch: "Launch check"
+        case .syncUpstream: "Sync Upstream"
         }
     }
 
@@ -226,6 +237,8 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
         case let .launch(draft):
             // A draft is opened even while `check` still reports findings; the report lists them.
             draft.isEmpty ? [:] : ["draft": draft, "ignore_check": "true"]
+        case let .syncUpstream(upstream, ref, verifyMode):
+            ["upstream": upstream, "upstream_ref": ref, "verify_mode": verifyMode]
         }
     }
 }
@@ -290,6 +303,7 @@ public struct GitHubBuildClient: Sendable {
     public static let migrateWorkflow = "migrate-app.yml"
     public static let connectWorkflow = "connect-draft.yml"
     public static let launchWorkflow = "smoke-test.yml"
+    public static let syncUpstreamWorkflow = "sync-upstream.yml"
     public static let ipaName = "JibunKit.ipa"
     public static let importsFile = "JibunKitImports.json"
     /// The Feature workflows print the tool's output between these lines.

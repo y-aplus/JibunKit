@@ -124,4 +124,6 @@
 "upstream: %@" = "upstream: %@";
 "upstream" = "upstream";
 "Enter the upstream as OWNER/REPO, or leave it empty." = "Enter the upstream as OWNER/REPO, or leave it empty.";
+"Sync Upstream" = "Sync Upstream";
+"Sync upstream" = "Sync upstream";
 "Newer build available (%@ %@)" = "Newer build available (%@ %@)";

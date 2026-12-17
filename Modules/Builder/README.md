@@ -42,7 +42,11 @@ Open **Apps & Features** to toggle which Features (including the bundled **Count
 
 When the repository in the settings is not the upstream itself, Build shows under **Upstream** how many of the upstream's commits the repository does not have yet, the upstream's latest release and a link to the changes on GitHub. It compares each time the screen opens, so nothing runs in the background. The upstream is public JibunKit, `y-aplus/JibunKit`, unless **Upstream** in the settings names another `OWNER/REPO`; its `main` branch is compared.
 
-A derived repository is not a GitHub fork, so GitHub cannot compare the two directly. Build lists the upstream's 100 newest commits and asks which of them the repository has, with a binary search over that list; this assumes the upstream's branch only grows, as JibunKit's does. With none of the 100 merged it says more than 100. The token reads the public upstream with the read access every fine-grained token has to public repositories. Merge the changes on a computer as [Updating](../../docs/updating.md) describes, then build the IPA.
+A derived repository is not a GitHub fork, so GitHub cannot compare the two directly. Build lists the upstream's 100 newest commits and asks which of them the repository has, with a binary search over that list; this assumes the upstream's branch only grows, as JibunKit's does. With none of the 100 merged it says more than 100. The token reads the public upstream with the read access every fine-grained token has to public repositories.
+
+When unmerged changes are present, tap **Sync Upstream** to start the repository's **Sync Upstream** workflow (`.github/workflows/sync-upstream.yml`) on the configured branch against the configured upstream. It runs a fast trial merge first, verifies the merged app in the iOS Simulator in a read-only job, and pushes the merge commit only when verification passes; Builder follows the run, shows the **Report** (including any merge conflicts or verification errors), and refreshes the upstream status when it finishes. Then build the IPA to install the update.
+
+When upstream updates files under `.github/workflows/`, GitHub Actions' default token cannot push workflow changes; add a fine-grained token with **Contents: Read and write** and **Workflows: Read and write** as repository secret `JIBUNKIT_WORKFLOW_TOKEN`, or run `python3 Tools/sync-upstream.py --push` from a computer ([Updating](../../docs/updating.md#syncing-upstream-automatically-toolssync-upstreampy-and-actions)).
 
 ## Import Features from other repositories
 
@@ -67,7 +71,7 @@ To move such an app in, also enter a name under `Modules/` and tap **Migrate the
 - The build attaches the IPA to a `build-RUN_ID` prerelease. The workflow keeps the five newest `build-` prereleases and deletes older ones, so download an IPA you want to keep.
 - Builder needs no capability, entitlement or background mode. It follows a build only while it is open or while the shortcut runs.
 - The Shortcuts action works only while Build is turned on in **Manage Mini Apps**.
-- The Import Feature, Migrate App and Connect Draft workflows can push to the branch they run on. Starting them needs the same token permissions as a build. Code from another repository is compiled only in read-only jobs.
+- The Import Feature, Migrate App, Connect Draft and Sync Upstream workflows can push to the branch they run on. Starting them needs the same token permissions as a build. Code from another repository or upstream is compiled only in read-only jobs.
 
 ## Develop
 

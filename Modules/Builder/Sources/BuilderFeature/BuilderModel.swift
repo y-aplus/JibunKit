@@ -364,6 +364,11 @@ final class BuilderModel {
 
     var canImport: Bool { isConfigured && !isWorking && !isImporting }
 
+    func startUpstreamSync(verifyMode: String = "launch") async {
+        guard comparesWithUpstream else { return }
+        await startImport(.syncUpstream(upstream: upstream.slug, ref: upstream.branch, verifyMode: verifyMode))
+    }
+
     func startImport(_ operation: FeatureImportOperation) async {
         guard let client = client() else { return }
         isWorking = true
@@ -382,6 +387,15 @@ final class BuilderModel {
                 show(BuilderText.localized("Requested (~10 min)."), isError: false)
             case .launch:
                 show(BuilderText.localized("Requested (~15 min)."), isError: false)
+            case let .syncUpstream(_, _, verifyMode):
+                switch verifyMode {
+                case "fast":
+                    show(BuilderText.localized("Requested (~1 min)."), isError: false)
+                case "compile":
+                    show(BuilderText.localized("Requested (~10 min)."), isError: false)
+                default:
+                    show(BuilderText.localized("Requested (~15 min)."), isError: false)
+                }
             }
         } catch {
             show(error)
@@ -407,9 +421,15 @@ final class BuilderModel {
             state.importRequest = updated
             try environment.storage.saveState(state)
             if updated.run?.isFinished == true, request.run?.isFinished != true {
-                async let reloadImported: Void = loadImported(using: client)
-                async let reloadScreenshots: Void = loadScreenshots(using: client)
-                _ = await (reloadImported, reloadScreenshots)
+                if updated.operation.isUpstreamSync {
+                    async let reloadImported: Void = loadImported(using: client)
+                    async let reloadUpstream: Void = loadUpstream(using: client)
+                    _ = await (reloadImported, reloadUpstream)
+                } else {
+                    async let reloadImported: Void = loadImported(using: client)
+                    async let reloadScreenshots: Void = loadScreenshots(using: client)
+                    _ = await (reloadImported, reloadScreenshots)
+                }
             }
         } catch {
             show(error)

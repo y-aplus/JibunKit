@@ -31,6 +31,7 @@ final class UpstreamStatusTests: XCTestCase {
         let transport = transport(commits: commits, merged: Set(commits[4...]), release: "v1.2.0")
         let status = try await client(transport).upstreamStatus(of: upstream)
         XCTAssertEqual(status, UpstreamStatus(upstream: upstream, newCommits: 4, mergedCommit: "c4", latestRelease: "v1.2.0"))
+        XCTAssertTrue(status.hasUnmergedChanges)
         XCTAssertEqual(status.changesURL.absoluteString, "https://github.com/y-aplus/JibunKit/compare/c4...main")
         let asked = transport.requests.filter { $0.request.url!.path.hasPrefix("/repos/owner/host/commits/") }
         XCTAssertLessThan(asked.count, 7)
@@ -41,6 +42,7 @@ final class UpstreamStatusTests: XCTestCase {
         let transport = transport(commits: ["c0", "c1", "c2"], merged: ["c0", "c1", "c2"], release: nil)
         let status = try await client(transport).upstreamStatus(of: upstream)
         XCTAssertEqual(status.newCommits, 0)
+        XCTAssertFalse(status.hasUnmergedChanges)
         XCTAssertEqual(status.mergedCommit, "c0")
         XCTAssertNil(status.latestRelease)
         XCTAssertEqual(transport.requests.count, 3)
@@ -50,6 +52,7 @@ final class UpstreamStatusTests: XCTestCase {
         let commits = (0..<UpstreamStatus.counted).map { "c\($0)" }
         let status = try await client(transport(commits: commits, merged: [], release: nil)).upstreamStatus(of: upstream)
         XCTAssertNil(status.newCommits)
+        XCTAssertTrue(status.hasUnmergedChanges)
         XCTAssertNil(status.mergedCommit)
         XCTAssertEqual(status.changesURL.absoluteString, "https://github.com/y-aplus/JibunKit/commits/main")
 

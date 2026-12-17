@@ -26,6 +26,9 @@ public struct UpstreamStatus: Equatable, Sendable {
         self.latestRelease = latestRelease
     }
 
+    /// Whether upstream has commits this repository does not have yet.
+    public var hasUnmergedChanges: Bool { newCommits != 0 }
+
     /// Upstream's changes since the merged commit, or its recent commits when none is merged.
     public var changesURL: URL {
         let base = "https://github.com/\(upstream.slug)"

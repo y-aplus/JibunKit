@@ -314,6 +314,45 @@ final class GitHubBuildClientTests: XCTestCase {
         XCTAssertFalse(FeatureImportOperation.connect(name: "Notes").takesScreenshots)
     }
 
+    func testSyncUpstreamDispatchesItsWorkflowWithInputsAndReportsMissingWorkflow() async throws {
+        let operation = FeatureImportOperation.syncUpstream(
+            upstream: "y-aplus/JibunKit", ref: "main", verifyMode: "launch"
+        )
+        XCTAssertEqual(operation.workflow, "sync-upstream.yml")
+        XCTAssertTrue(operation.isUpstreamSync)
+        XCTAssertFalse(operation.takesScreenshots)
+        XCTAssertFalse(operation.isQuickOperation)
+        XCTAssertTrue(FeatureImportOperation.syncUpstream(
+            upstream: "y-aplus/JibunKit", ref: "main", verifyMode: "fast"
+        ).isQuickOperation)
+
+        let transport = StubTransport([("/sync-upstream.yml/dispatches", .init(status: 204))])
+        try await client(transport).requestImport(operation)
+        let request = try XCTUnwrap(transport.requests.first?.request)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/repos/owner/host/actions/workflows/sync-upstream.yml/dispatches")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["ref"] as? String, "main")
+        XCTAssertEqual(body["inputs"] as? [String: String], [
+            "upstream": "y-aplus/JibunKit",
+            "upstream_ref": "main",
+            "verify_mode": "launch",
+        ])
+
+        let state = BuilderState(repository: repository, importRequest: ImportRequest(
+            operation: operation, requestedAt: Date(timeIntervalSince1970: 1_000_000), report: "Merged 2 upstream commit(s)"
+        ))
+        XCTAssertEqual(try JSONDecoder().decode(BuilderState.self, from: JSONEncoder().encode(state)), state)
+
+        let missing = StubTransport([("/sync-upstream.yml/dispatches", .init(status: 404))])
+        do {
+            try await client(missing).requestImport(operation)
+            XCTFail("A missing sync-upstream workflow succeeded")
+        } catch {
+            XCTAssertEqual(error as? BuildClientError, .missingWorkflow("Sync Upstream"))
+        }
+    }
+
     func testLaunchScreenshotsComeFromTheRunsPrereleaseWithTheListFirst() async throws {
         let release = #"{"assets": [{"name": "notes.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/1"},"#
             + #" {"name": "home.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/2"},"#

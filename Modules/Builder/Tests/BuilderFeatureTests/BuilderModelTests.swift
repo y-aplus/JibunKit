@@ -325,4 +325,71 @@ final class BuilderModelTests: XCTestCase {
         model.handleShortcutOpenResult(accepted: false)
         XCTAssertTrue(model.showingShortcutSetup)
     }
+
+    @MainActor
+    func testStartUpstreamSyncDispatchesConfiguredUpstreamAndRefreshesStatusOnCompletion() async throws {
+        let customUpstream = BuildRepository(owner: "custom", name: "JibunKit", branch: "main")
+        let state = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            upstream: customUpstream
+        )
+        let log = [
+            "2026-10-20T07:12:00.0000000Z === JibunKit import report ===",
+            "2026-10-20T07:12:00.0000001Z Merged 3 upstream commit(s) into main; build the IPA to install the update.",
+            "2026-10-20T07:12:00.0000002Z === end of report ===",
+        ].joined(separator: "\n")
+        let now = Date()
+        let transport = StubTransport([
+            ("/sync-upstream.yml/dispatches", .init(status: 204)),
+            ("/sync-upstream.yml/runs?", .init(status: 200, body: """
+                {"workflow_runs": [\(runJSON(id: 88, status: "completed", conclusion: "success", createdAt: now))]}
+                """)),
+            ("/actions/runs/88/jobs", .init(status: 200, body: #"{"jobs": [{"id": 801, "conclusion": "success"}]}"#)),
+            ("/actions/jobs/801/logs", .init(status: 200, body: log)),
+            ("/contents/JibunKitImports.json", .init(status: 404)),
+            ("/contents/Modules?ref=main", .init(status: 404)),
+            ("/repos/custom/JibunKit/commits?", .init(status: 200, body: #"[{"sha": "newest123"}]"#)),
+            ("/repos/custom/JibunKit/releases/latest", .init(status: 200, body: #"{"tag_name": "v1.4.0"}"#)),
+            ("/repos/owner/host/commits/newest123", .init(status: 200, body: "newest123")),
+        ])
+        let (model, _) = makeModel(state: state, transport: transport)
+        model.upstreamStatus = UpstreamStatus(
+            upstream: customUpstream, newCommits: 3, mergedCommit: "older123", latestRelease: "v1.4.0"
+        )
+
+        await model.startUpstreamSync()
+        XCTAssertTrue(model.isImporting)
+        XCTAssertFalse(model.canImport)
+        XCTAssertEqual(
+            model.state.importRequest?.operation,
+            .syncUpstream(upstream: "custom/JibunKit", ref: "main", verifyMode: "launch")
+        )
+        let dispatchRequest = try XCTUnwrap(transport.requests.first?.request)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(dispatchRequest.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["inputs"] as? [String: String], [
+            "upstream": "custom/JibunKit",
+            "upstream_ref": "main",
+            "verify_mode": "launch",
+        ])
+
+        await model.refreshImport()
+        XCTAssertFalse(model.isImporting)
+        XCTAssertEqual(model.state.importRequest?.run?.id, 88)
+        XCTAssertEqual(
+            model.state.importRequest?.report,
+            "Merged 3 upstream commit(s) into main; build the IPA to install the update."
+        )
+        XCTAssertEqual(model.upstreamStatus?.newCommits, 0)
+        XCTAssertEqual(model.upstreamStatus?.hasUnmergedChanges, false)
+
+        // Upstream repository itself never dispatches sync-upstream.
+        let sameRepoTransport = StubTransport([])
+        let (sameModel, _) = makeModel(
+            state: BuilderState(repository: .defaultUpstream),
+            transport: sameRepoTransport
+        )
+        await sameModel.startUpstreamSync()
+        XCTAssertTrue(sameRepoTransport.requests.isEmpty)
+        XCTAssertNil(sameModel.state.importRequest)
+    }
 }

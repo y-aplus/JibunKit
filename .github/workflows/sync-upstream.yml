@@ -1,0 +1,400 @@
+name: Sync Upstream
+
+# Fetches and merges upstream JibunKit changes into a derived host branch,
+# regenerates Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift, verifies
+# the merged tree (Simulator launch check, iOS compile check, or fast checks
+# only) in a read-only job, and pushes only when verification passes.
+# The Build mini app starts it from the phone; from a computer, run
+# Tools/sync-upstream.py directly, or:
+#   gh workflow run sync-upstream.yml --ref main
+run-name: "sync ${{ inputs.upstream }}@${{ inputs.upstream_ref }} (${{ inputs.verify_mode }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: Upstream GitHub OWNER/REPO or Git URL
+        type: string
+        default: "y-aplus/JibunKit"
+      upstream_ref:
+        description: Upstream branch, tag or commit
+        type: string
+        default: "main"
+      verify_mode:
+        description: "Verification before pushing: launch (Simulator smoke test), compile (iOS compile check), or fast (local checks only)"
+        type: choice
+        options: [compile, launch, fast]
+        default: "launch"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-feature-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan upstream sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+      upstream_sha: ${{ steps.plan.outputs.upstream_sha }}
+      commits_merged: ${{ steps.plan.outputs.commits_merged }}
+      workflows_changed: ${{ steps.plan.outputs.workflows_changed }}
+      should_verify: ${{ steps.plan.outputs.should_verify }}
+      should_push: ${{ steps.plan.outputs.should_push }}
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      UPSTREAM: ${{ inputs.upstream }}
+      UPSTREAM_REF: ${{ inputs.upstream_ref }}
+      VERIFY_MODE: ${{ inputs.verify_mode }}
+      HAS_WORKFLOW_TOKEN: ${{ secrets.JIBUNKIT_WORKFLOW_TOKEN != '' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Trial merge and preflight checks
+        id: plan
+        shell: bash
+        run: |
+          set -uo pipefail
+          plan_status=0
+          python3 Tools/sync-upstream.py \
+            --upstream "$UPSTREAM" \
+            --ref "$UPSTREAM_REF" \
+            --dry-run \
+            --json > "$RUNNER_TEMP/plan.json" 2> "$RUNNER_TEMP/plan.err" || plan_status=$?
+
+          python3 - "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/plan.err" "$plan_status" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          plan_path, err_path, raw_exit = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3])
+          branch = os.environ["GITHUB_REF_NAME"]
+          verify_mode = os.environ["VERIFY_MODE"]
+          has_workflow_token = os.environ.get("HAS_WORKFLOW_TOKEN") == "true"
+          gh_output = Path(os.environ["GITHUB_OUTPUT"])
+          gh_summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+
+          def set_output(name: str, value: str) -> None:
+              with gh_output.open("a", encoding="utf-8") as handle:
+                  handle.write(f"{name}={value}\n")
+
+          def emit_report(text: str) -> None:
+              print("=== JibunKit import report ===")
+              print(text)
+              print("=== end of report ===")
+              with gh_summary.open("a", encoding="utf-8") as handle:
+                  handle.write("```\n" + text + "\n```\n")
+
+          raw = plan_path.read_text(encoding="utf-8").strip() if plan_path.is_file() else ""
+          stderr = err_path.read_text(encoding="utf-8").strip() if err_path.is_file() else ""
+          try:
+              data = json.loads(raw) if raw else {}
+          except json.JSONDecodeError:
+              data = {
+                  "status": "check_failed",
+                  "commits_merged": 0,
+                  "upstream_sha": "",
+                  "workflows_changed": False,
+                  "report": stderr or raw or f"sync-upstream.py exited with status {raw_exit}",
+              }
+
+          status = data.get("status", "check_failed")
+          upstream_sha = data.get("upstream_sha") or ""
+          commits_merged = int(data.get("commits_merged") or 0)
+          workflows_changed = bool(data.get("workflows_changed"))
+          report = (data.get("report") or stderr or "").strip()
+
+          set_output("status", status)
+          set_output("upstream_sha", upstream_sha)
+          set_output("commits_merged", str(commits_merged))
+          set_output("workflows_changed", "true" if workflows_changed else "false")
+
+          if status == "up_to_date":
+              set_output("should_verify", "false")
+              set_output("should_push", "false")
+              emit_report(report)
+              sys.exit(0)
+
+          if status != "merged" or raw_exit != 0:
+              set_output("should_verify", "false")
+              set_output("should_push", "false")
+              emit_report(f"{report}\n\nNothing was committed to {branch}.")
+              sys.exit(1)
+
+          if workflows_changed and not has_workflow_token:
+              set_output("should_verify", "false")
+              set_output("should_push", "false")
+              short_sha = upstream_sha[:7]
+              message = "\n".join([
+                  f"Incoming upstream changes ({commits_merged} commit(s) up to {short_sha}) modify files under .github/workflows/.",
+                  "GitHub Actions' default GITHUB_TOKEN cannot push changes to .github/workflows/.",
+                  "To sync workflow updates from Actions or Builder, create a fine-grained personal access token with "
+                  "Contents (Read and write) and Workflows (Read and write) for this repository and save it as "
+                  "repository secret JIBUNKIT_WORKFLOW_TOKEN, or run `python3 Tools/sync-upstream.py --push` from a computer.",
+                  "",
+                  f"Nothing was committed to {branch}.",
+              ])
+              emit_report(message)
+              sys.exit(1)
+
+          set_output("should_verify", "true" if verify_mode != "fast" else "false")
+          set_output("should_push", "true")
+          print(report)
+          sys.exit(0)
+          PY
+
+  verify:
+    name: Verify merged upstream (${{ inputs.verify_mode }})
+    needs: plan
+    if: needs.plan.outputs.should_verify == 'true' && inputs.verify_mode != 'fast'
+    runs-on: macos-26
+    timeout-minutes: 30
+    # Untrusted/incoming build code runs only in this read-only job.
+    permissions:
+      contents: read
+    env:
+      TUIST_VERSION: "4.207.0"
+      TUIST_SHA256: 583fec75cc187bb84a30509ba5afe7455607547be0917fdcf5899a7ef338305e
+      UPSTREAM: ${{ inputs.upstream }}
+      UPSTREAM_REF: ${{ inputs.upstream_ref }}
+      UPSTREAM_SHA: ${{ needs.plan.outputs.upstream_sha }}
+      VERIFY_MODE: ${{ inputs.verify_mode }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge pinned upstream commit locally
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          status=0
+          python3 Tools/sync-upstream.py \
+            --upstream "$UPSTREAM" \
+            --ref "$UPSTREAM_REF" \
+            --expect-sha "$UPSTREAM_SHA" \
+            --ref-label "$UPSTREAM_REF" > "$RUNNER_TEMP/merge.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/merge.txt"
+          if [[ "$status" -ne 0 ]]; then
+            echo "=== JibunKit import report ==="
+            cat "$RUNNER_TEMP/merge.txt"
+            printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME"
+            echo "=== end of report ==="
+            exit "$status"
+          fi
+
+      - name: Setup Xcode, Tuist and build caches
+        uses: ./.github/actions/setup-build-tools
+        with:
+          tuist-version: ${{ env.TUIST_VERSION }}
+          tuist-sha256: ${{ env.TUIST_SHA256 }}
+          save-caches: false
+          cache-scope: host
+
+      - name: Generate and compile (iOS Debug, unsigned)
+        if: inputs.verify_mode == 'compile'
+        shell: bash
+        run: |
+          set -uo pipefail
+          status=0
+          {
+            tuist generate --no-open && xcodebuild build \
+              -workspace JibunKit.xcworkspace \
+              -scheme JibunKit-App \
+              -configuration Debug \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              DEBUG_INFORMATION_FORMAT=dwarf \
+              ENABLE_TESTABILITY=NO \
+              CODE_SIGNING_ALLOWED=NO
+          } > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          errors="$(grep -E '^/.+:[0-9]+:[0-9]+: error: ' "$RUNNER_TEMP/build.log" | sed "s|^$GITHUB_WORKSPACE/||" | sort -u || true)"
+          {
+            if [[ "$status" -eq 0 ]]; then
+              echo "Compiled the app and its extensions for iOS (Debug, unsigned)."
+            elif [[ -n "$errors" ]]; then
+              echo "Compile errors ($(echo "$errors" | wc -l | tr -d ' ')):"
+              echo "$errors" | head -100
+              printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME"
+            else
+              echo "The build failed before compiling:"
+              tail -40 "$RUNNER_TEMP/build.log"
+              printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME"
+            fi
+          } > "$RUNNER_TEMP/report.txt"
+          echo "=== JibunKit import report ==="
+          cat "$RUNNER_TEMP/report.txt"
+          echo "=== end of report ==="
+          { echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$errors" ]]; then
+            echo "$errors" | head -10 | sed -E 's/^([^:]+):([0-9]+):([0-9]+): error: (.*)$/::error file=\1,line=\2,col=\3::\4/'
+          fi
+          exit "$status"
+
+      - name: Select Simulator
+        if: inputs.verify_mode == 'launch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/simulators.json"
+          sim_id="$(python3 - "$RUNNER_TEMP/simulators.json" <<'PY'
+          import json, sys
+          devices = json.load(open(sys.argv[1]))['devices']
+          runtimes = [runtime for runtime in devices if 'iOS-26' in runtime]
+          if not runtimes:
+              raise SystemExit('No iOS 26 simulator runtime is installed')
+          runtime = max(runtimes, key=lambda value: tuple(map(int, value.split('iOS-')[1].split('-'))))
+          candidates = [d for d in devices[runtime] if d['name'].startswith('iPhone') and d['isAvailable']]
+          if not candidates:
+              raise SystemExit('No available iOS 26 iPhone simulator')
+          candidates.sort(key=lambda d: (d['name'] != 'iPhone 16e', d['name']))
+          print(candidates[0]['udid'])
+          PY
+          )"
+          echo "SIMULATOR_ID=$sim_id" >> "$GITHUB_ENV"
+
+      - name: Build and run Simulator launch check
+        id: launch
+        if: inputs.verify_mode == 'launch'
+        shell: bash
+        run: |
+          set -uo pipefail
+          xcrun simctl boot "$SIMULATOR_ID" > /dev/null 2>&1 &
+          boot_pid=$!
+          status=0
+          {
+            tuist generate --no-open && xcodebuild build \
+              -workspace JibunKit.xcworkspace \
+              -scheme JibunKit-App \
+              -configuration Debug \
+              -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              ONLY_ACTIVE_ARCH=YES \
+              DEBUG_INFORMATION_FORMAT=dwarf \
+              ENABLE_TESTABILITY=NO \
+              CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
+          } > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          shots="$RUNNER_TEMP/screenshots"
+          mkdir -p "$shots"
+          {
+            if [[ "$status" -ne 0 ]]; then
+              kill "$boot_pid" 2>/dev/null || true
+              errors="$(grep -E '^/.+:[0-9]+:[0-9]+: error: ' "$RUNNER_TEMP/build.log" | sed "s|^$GITHUB_WORKSPACE/||" | sort -u || true)"
+              if [[ -n "$errors" ]]; then
+                echo "The app did not compile for the Simulator, so nothing was opened. Compile errors ($(echo "$errors" | wc -l | tr -d ' ')):"
+                echo "$errors" | head -100
+              else
+                echo "The build failed before compiling:"
+                tail -40 "$RUNNER_TEMP/build.log"
+              fi
+              printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME"
+            else
+              wait "$boot_pid" || true
+              xcrun simctl bootstatus "$SIMULATOR_ID" -b > /dev/null
+              python3 Tools/smoke-test.py --simulator "$SIMULATOR_ID" \
+                --app "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/JibunKit_App.app" \
+                --output "$shots" > "$RUNNER_TEMP/launch.txt" 2>&1 || status=$?
+              if [[ -s "$shots/report.txt" ]]; then cat "$shots/report.txt"; else cat "$RUNNER_TEMP/launch.txt"; fi
+              if [[ "$status" -ne 0 ]]; then
+                printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME"
+              fi
+            fi
+          } > "$RUNNER_TEMP/report.txt"
+          cat "$RUNNER_TEMP/launch.txt" 2>/dev/null || true
+          echo "=== JibunKit import report ==="
+          cat "$RUNNER_TEMP/report.txt"
+          echo "=== end of report ==="
+          { echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if compgen -G "$shots/*.jpg" > /dev/null; then
+            echo "screenshots=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      - name: Upload launch screenshots
+        if: always() && steps.launch.outputs.screenshots == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: launch-screenshots
+          path: ${{ runner.temp }}/screenshots/*.jpg
+          retention-days: 1
+
+  push:
+    name: Merge and push
+    needs: [plan, verify]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.should_push == 'true' && (inputs.verify_mode == 'fast' || needs.verify.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      UPSTREAM: ${{ inputs.upstream }}
+      UPSTREAM_REF: ${{ inputs.upstream_ref }}
+      UPSTREAM_SHA: ${{ needs.plan.outputs.upstream_sha }}
+      COMMITS_MERGED: ${{ needs.plan.outputs.commits_merged }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ secrets.JIBUNKIT_WORKFLOW_TOKEN || github.token }}
+          fetch-depth: 0
+
+      - name: Merge pinned upstream commit and push
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          status=0
+          python3 Tools/sync-upstream.py \
+            --upstream "$UPSTREAM" \
+            --ref "$UPSTREAM_REF" \
+            --expect-sha "$UPSTREAM_SHA" \
+            --ref-label "$UPSTREAM_REF" > "$RUNNER_TEMP/report.txt" 2>&1 || status=$?
+          if [[ "$status" -eq 0 ]]; then
+            if git push -q origin "HEAD:$GITHUB_REF_NAME" 2> "$RUNNER_TEMP/push.err"; then
+              short_sha="${UPSTREAM_SHA:0:7}"
+              printf 'Merged %s upstream commit(s) from %s@%s (%s) into %s; build the IPA to install the update.\n' \
+                "$COMMITS_MERGED" "$UPSTREAM" "$UPSTREAM_REF" "$short_sha" "$GITHUB_REF_NAME" > "$RUNNER_TEMP/report.txt"
+              git log -1 --format='Committed %H'
+            else
+              status=1
+              cat "$RUNNER_TEMP/push.err" >> "$RUNNER_TEMP/report.txt"
+              if grep -q "workflow" "$RUNNER_TEMP/push.err"; then
+                printf '\nCould not push workflow changes to %s. Save a token with Contents and Workflows write access as repository secret JIBUNKIT_WORKFLOW_TOKEN, or run `python3 Tools/sync-upstream.py --push` locally.\n' \
+                  "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/report.txt"
+              else
+                printf '\nCould not push to %s (the branch may have changed during verification). Run Sync Upstream again.\n' \
+                  "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/report.txt"
+              fi
+              printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/report.txt"
+            fi
+          else
+            printf '\nNothing was committed to %s.\n' "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/report.txt"
+          fi
+          echo "=== JibunKit import report ==="
+          cat "$RUNNER_TEMP/report.txt"
+          echo "=== end of report ==="
+          { echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

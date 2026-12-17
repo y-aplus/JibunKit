@@ -131,7 +131,7 @@ A compile check does not show whether a Feature opens. The **Launch check** work
 gh workflow run smoke-test.yml --ref <branch> \
   [-f draft=Notes -f ignore_check=true] \
   [-f appearances=light,dark -f locales=en,ja] \
-  [-f variants=light-en,dark-ja -f hang_timeout=15]
+  [-f variants=light-en,dark-ja -f hang_timeout=30]
 ```
 
 Manual runs default to `appearances=light,dark` and `locales=en,ja` (switching the Simulator appearance via `simctl ui appearance` and passing `-AppleLanguages` / `-AppleLocale` per launch without rebooting the Simulator). Pass `-f variants=light-en,dark-ja` to run paired snapshots instead of the full matrix, or pass `appearances=light` with empty `locales` for a single default pass (`home.jpg`, `<id>.jpg`); **Migrate App** uses that single-pass default when calling `smoke-test.yml`.

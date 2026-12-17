@@ -2993,19 +2993,21 @@ def integration_source(name, feature_id, title, swiftdata_store=False, coredata_
         lines.append(f"        title: {swift_string(title)},")
         lines.append('        systemImage: "square.grid.2x2"')
         lines.append("    ) { _ in")
-        lines.append("        switch storeDirectory {")
+        lines.append("        Group {")
+        lines.append("            switch storeDirectory {")
         if swiftdata_store:
-            lines.append("        case .success(let directory):")
-            lines.append(f"            {name}RootView(storeDirectory: directory)")
+            lines.append("            case .success(let directory):")
+            lines.append(f"                {name}RootView(storeDirectory: directory)")
         else:
-            lines.append("        case .success:")
-            lines.append(f"            {name}RootView()")
-        lines.append("        case .failure(let error):")
-        lines.append('            ContentUnavailableView(')
-        lines.append('                "Storage unavailable",')
-        lines.append('                systemImage: "exclamationmark.triangle",')
-        lines.append("                description: Text(error.localizedDescription)")
-        lines.append("            )")
+            lines.append("            case .success:")
+            lines.append(f"                {name}RootView()")
+        lines.append("            case .failure(let error):")
+        lines.append('                ContentUnavailableView(')
+        lines.append('                    "Storage unavailable",')
+        lines.append('                    systemImage: "exclamationmark.triangle",')
+        lines.append("                    description: Text(error.localizedDescription)")
+        lines.append("                )")
+        lines.append("            }")
         lines.append("        }")
         lines.append("    }")
     else:
@@ -3382,22 +3384,47 @@ def migrate_files(root, module, name, feature_id, base, names, source):
 
     # Shared Swift files compiled by both the app target and widget target -> Sources/<Name>Shared.
     shared_spec = None
+    shared_symbols = set()
+    shared_module_name = f"{name}Shared"
     if shared_swift:
-        shared_dir = module / "Sources" / f"{name}Shared"
+        shared_dir = module / "Sources" / shared_module_name
         shared_common = posixpath.commonpath([posixpath.dirname(file) for file in shared_swift])
         inside_shared = lambda file: file[len(shared_common) + 1:] if shared_common else file
         for file in shared_swift:
-            write_file(shared_dir, inside_shared(file), (base / file).read_bytes())
+            raw_bytes = (base / file).read_bytes()
+            write_file(shared_dir, inside_shared(file), raw_bytes)
+            try:
+                shared_text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            for sym in re.findall(r"\b(?:struct|class|enum|actor|protocol|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)\b",
+                                  mask_code(shared_text)):
+                shared_symbols.add(sym)
         shared_spec = {"swift5": source.swift5 or widget_swift5}
+        shared_symbol_re = (
+            re.compile(r"\b(?:" + "|".join(sorted(shared_symbols)) + r")\b")
+            if shared_symbols else None
+        )
+        imported_feature_files = []
+        if shared_symbol_re is not None:
+            for rel_dest, text in sorted(feature_written_swift.items()):
+                masked = mask_code(text)
+                if shared_symbol_re.search(masked) and not re.search(rf"\bimport\s+{re.escape(shared_module_name)}\b", masked):
+                    updated = f"import {shared_module_name}\n" + text
+                    feature_written_swift[rel_dest] = updated
+                    write_file(target, rel_dest, updated.encode("utf-8"))
+                    imported_feature_files.append(rel_dest)
         changed.append(
             f"Extracted {len(shared_swift)} shared Swift file(s) compiled by both the app and widget targets into "
-            f"`Sources/{name}Shared` (`{name}Shared` target depended on by both `{name}Feature` and `{name}Widgets`): "
+            f"`Sources/{shared_module_name}` (`{shared_module_name}` target depended on by both `{name}Feature` and `{name}Widgets`): "
             + ", ".join(shared_swift[:5]) + (" ..." if len(shared_swift) > 5 else "") + "."
         )
+        if imported_feature_files:
+            changed.append(f"Added `import {shared_module_name}` to `{name}Feature` file(s): {', '.join(imported_feature_files)}.")
         notes.append((
             MANUAL,
-            f"Shared model file(s) in `Sources/{name}Shared` ({', '.join(shared_swift[:5])}): mark types referenced "
-            f"from `{name}Feature` or `{name}Widgets` as `public` and add `import {name}Shared` where used."
+            f"Shared model file(s) in `Sources/{shared_module_name}` ({', '.join(shared_swift[:5])}): mark types referenced "
+            f"from `{name}Feature` or `{name}Widgets` as `public` (and verify `import {shared_module_name}` where used)."
         ))
 
     # WidgetKit extension targets -> Widgets/ directory and <Name>Widgets library product.
@@ -3414,6 +3441,10 @@ def migrate_files(root, module, name, feature_id, base, names, source):
         widget_uses_app_group = False
         widget_live_activities = False
         widget_complex_bundle = False
+        shared_symbol_re = (
+            re.compile(r"\b(?:" + "|".join(sorted(shared_symbols)) + r")\b")
+            if shared_symbols else None
+        )
         for file in sorted(widget_swift):
             data = (base / file).read_bytes()
             try:
@@ -3444,6 +3475,11 @@ def migrate_files(root, module, name, feature_id, base, names, source):
             for rule, line in w_left:
                 notes.append((MANUAL, f"`Widgets/{inside_widget(file)}:{line}`: a {rule} call with several arguments; "
                                       "give it the widget package's bundle (`in: .module`)."))
+            if shared_symbol_re is not None:
+                masked_w = mask_code(text)
+                if shared_symbol_re.search(masked_w) and not re.search(rf"\bimport\s+{re.escape(shared_module_name)}\b", masked_w):
+                    text = f"import {shared_module_name}\n" + text
+                    changed.append(f"`Widgets/{inside_widget(file)}`: added `import {shared_module_name}`.")
             rel_dest = inside_widget(file)
             widget_written_swift[rel_dest] = text
             write_file(widget_dir, rel_dest, text.encode("utf-8"))

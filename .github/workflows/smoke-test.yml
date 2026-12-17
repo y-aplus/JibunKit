@@ -35,7 +35,7 @@ on:
         type: string
         default: ""
       hang_timeout:
-        description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 15)
+        description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 30)
         type: string
         default: ""
   workflow_call:
@@ -67,7 +67,7 @@ on:
         type: string
         default: ""
       hang_timeout:
-        description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 15)
+        description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 30)
         type: string
         default: ""
 

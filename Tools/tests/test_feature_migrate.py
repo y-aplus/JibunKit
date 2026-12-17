@@ -523,6 +523,7 @@ func makeCustomConfig() -> ModelConfiguration {
         integration = (module / 'Integration/JournalMiniApp.swift').read_text(encoding='utf-8')
         self.assertIn('MiniAppFiles.shared(context: MiniAppContext(id: id))', integration)
         self.assertIn('try files.prepareDirectory()', integration)
+        self.assertIn('Group {', integration)
         self.assertIn('JournalRootView(storeDirectory: directory)', integration)
         report = (module / 'MIGRATION.md').read_text(encoding='utf-8')
         self.assertIn('rewrote `.modelContainer(for:)`', report)
@@ -648,7 +649,7 @@ func makeCustom() -> NSPersistentContainer {
             BFWASSETS = {isa = PBXBuildFile; fileRef = FWASSETS; };
             BFK = {isa = PBXBuildFile; fileRef = FK; };
         }; rootObject = R; }''')
-        write(repo, 'App/WApp.swift', 'import SwiftUI\n@main struct WApp: App { var body: some Scene { WindowGroup { Text("W") } } }\n')
+        write(repo, 'App/WApp.swift', 'import SwiftUI\n@main struct WApp: App { var body: some Scene { WindowGroup { Text(String(ItemSnapshot(count: 1).count)) } } }\n')
         write(repo, 'Shared/ItemSnapshot.swift', 'struct ItemSnapshot: Codable { let count: Int }\n')
         write(repo, 'Widgets/Info.plist', plistlib.dumps(
             {'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'}}))
@@ -699,10 +700,11 @@ struct QuickControl: ControlWidget {
         status, _, err = self.run_main('migrate', str(repo), '--name', 'Pulse')
         self.assertEqual(status, 0, err)
         module = self.root / 'Modules/Pulse'
-        # Shared model extracted without duplication.
+        # Shared model extracted without duplication, and referencing files get `import PulseShared`.
         self.assertTrue((module / 'Sources/PulseShared/ItemSnapshot.swift').is_file())
         self.assertFalse((module / 'Sources/PulseFeature/ItemSnapshot.swift').exists())
         self.assertFalse((module / 'Widgets/ItemSnapshot.swift').exists())
+        self.assertIn('import PulseShared', (module / 'Sources/PulseFeature/WApp.swift').read_text(encoding='utf-8'))
         # Widget sources copied into Widgets/ with @main stripped and public visibility.
         bundle_swift = (module / 'Widgets/WWidgetBundle.swift').read_text(encoding='utf-8')
         self.assertNotIn('@main', bundle_swift)

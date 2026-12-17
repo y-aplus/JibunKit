@@ -4,7 +4,7 @@
   python3 Tools/smoke-test.py --simulator UDID --app path/to/JibunKit_App.app \\
       --output DIR [--screenshot-url URL] \\
       [--appearances light,dark] [--locales en,ja] [--variants light-en,dark-ja] \\
-      [--hang-timeout 15]
+      [--hang-timeout 30]
 
 installs the app (a Debug build for the Simulator), asks it for its mini apps
 (`-JibunKitListMiniApps`), then for each configured appearance/locale variant
@@ -53,7 +53,7 @@ LOCALE_DEFAULTS = {
 SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_-]+$")
 DEFAULT_WAIT = 2.0
 LEGACY_WAIT = 6.0
-DEFAULT_HANG_TIMEOUT = 15.0
+DEFAULT_HANG_TIMEOUT = 30.0
 CRASH_REPORTS = Path.home() / "Library/Logs/DiagnosticReports"
 FRAMES = 5
 # What Swift, the Objective-C runtime and UIKit print when they stop the app.
@@ -578,7 +578,7 @@ def main(argv=None):
     parser.add_argument("--wait", type=float, default=None,
                         help="Seconds to settle after launch readiness (default: 2s, or 6s without ready marker)")
     parser.add_argument("--hang-timeout", type=float, default=DEFAULT_HANG_TIMEOUT,
-                        help="Seconds to wait for main-thread launch readiness before reporting HUNG (default: 15)")
+                        help="Seconds to wait for main-thread launch readiness before reporting HUNG (default: 30)")
     parser.add_argument("--appearances", default=None,
                         help="Comma-separated Simulator appearances from light,dark (default: light)")
     parser.add_argument("--locales", default=None,

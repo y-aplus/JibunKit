@@ -1,15 +1,16 @@
 name: Launch check
 
 # Opens every mini app in the iOS Simulator and takes a screenshot of each,
-# so a Feature that stops at launch, or shows an empty screen, is found
+# so a Feature that stops or hangs at launch, or shows an empty screen, is found
 # before the IPA goes onto a device. It builds the app in Debug for the
-# Simulator and runs Tools/smoke-test.py; a separate job attaches the
-# screenshots to a `launch-RUN_ID` prerelease that the report links to.
+# Simulator and runs Tools/smoke-test.py across the selected appearances and
+# locales; a separate job attaches the screenshots to a `launch-RUN_ID`
+# prerelease that the report links to.
 # It proves only that each first screen opens in the Simulator.
-#   gh workflow run smoke-test.yml --ref <branch> [-f draft=Notes]
+#   gh workflow run smoke-test.yml --ref <branch> [-f draft=Notes] [-f variants=light-en,dark-ja]
 # With `draft`, it first connects that draft Feature in this run only, as the
-# Compile check does. `report_only` passes even when something crashed; the
-# Migrate App workflow uses it. The report is printed between the
+# Compile check does. `report_only` passes even when something crashed or hung;
+# the Migrate App workflow uses it. The report is printed between the
 # "=== JibunKit import report ===" lines that the Build mini app shows.
 on:
   workflow_dispatch:
@@ -21,6 +22,22 @@ on:
         description: Connect the draft even when check reports findings
         type: boolean
         default: false
+      appearances:
+        description: Comma-separated Simulator appearances (light,dark); ignored when variants is set
+        type: string
+        default: "light,dark"
+      locales:
+        description: Comma-separated launch locales (e.g. en,ja); empty uses the Simulator default
+        type: string
+        default: "en,ja"
+      variants:
+        description: Optional appearance-locale pairs (e.g. light-en,dark-ja) overriding appearances/locales
+        type: string
+        default: ""
+      hang_timeout:
+        description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 15)
+        type: string
+        default: ""
   workflow_call:
     inputs:
       ref:
@@ -34,9 +51,25 @@ on:
         type: boolean
         default: false
       report_only:
-        description: Pass even when the code does not compile or a mini app crashed
+        description: Pass even when the code does not compile or a mini app crashed or hung
         type: boolean
         default: false
+      appearances:
+        description: Comma-separated Simulator appearances (light,dark); ignored when variants is set
+        type: string
+        default: "light"
+      locales:
+        description: Comma-separated launch locales (e.g. en,ja); empty uses the Simulator default
+        type: string
+        default: ""
+      variants:
+        description: Optional appearance-locale pairs (e.g. light-en,dark-ja) overriding appearances/locales
+        type: string
+        default: ""
+      hang_timeout:
+        description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 15)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -56,6 +89,10 @@ jobs:
       DRAFT: ${{ inputs.draft }}
       IGNORE_CHECK: ${{ inputs.ignore_check }}
       REPORT_ONLY: ${{ inputs.report_only }}
+      APPEARANCES: ${{ inputs.appearances }}
+      LOCALES: ${{ inputs.locales }}
+      VARIANTS: ${{ inputs.variants }}
+      HANG_TIMEOUT: ${{ inputs.hang_timeout }}
       SCREENSHOT_URL: https://github.com/${{ github.repository }}/releases/download/launch-${{ github.run_id }}
     outputs:
       screenshots: ${{ steps.launch.outputs.screenshots }}
@@ -162,9 +199,20 @@ jobs:
             else
               wait "$boot_pid" || true
               xcrun simctl bootstatus "$SIMULATOR_ID" -b > /dev/null
-              python3 Tools/smoke-test.py --simulator "$SIMULATOR_ID" \
-                --app "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/JibunKit_App.app" \
-                --output "$shots" --screenshot-url "$SCREENSHOT_URL" > "$RUNNER_TEMP/launch.txt" 2>&1 || status=$?
+              smoke_args=(
+                --simulator "$SIMULATOR_ID"
+                --app "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/JibunKit_App.app"
+                --output "$shots"
+                --screenshot-url "$SCREENSHOT_URL"
+              )
+              if [[ -n "$VARIANTS" ]]; then
+                smoke_args+=(--variants "$VARIANTS")
+              else
+                [[ -z "$APPEARANCES" ]] || smoke_args+=(--appearances "$APPEARANCES")
+                [[ -z "$LOCALES" ]] || smoke_args+=(--locales "$LOCALES")
+              fi
+              [[ -z "$HANG_TIMEOUT" ]] || smoke_args+=(--hang-timeout "$HANG_TIMEOUT")
+              python3 Tools/smoke-test.py "${smoke_args[@]}" > "$RUNNER_TEMP/launch.txt" 2>&1 || status=$?
               if [[ -s "$shots/report.txt" ]]; then cat "$shots/report.txt"; else cat "$RUNNER_TEMP/launch.txt"; fi
             fi
           } > "$RUNNER_TEMP/report.txt"

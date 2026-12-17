@@ -1,4 +1,5 @@
 #if os(iOS)
+import Foundation
 import SwiftUI
 import JibunKitCore
 import CoreSpotlight
@@ -14,9 +15,11 @@ struct JibunKitApp: App {
         #if DEBUG
         // Tools/smoke-test.py asks a Simulator build which mini apps to open.
         if CommandLine.arguments.contains("-JibunKitListMiniApps") {
+            print("jibunkit-smoke-capabilities\tready-marker")
             for definition in MiniAppRegistry.all {
                 print("jibunkit-mini-app\t\(definition.id.rawValue)\t\(definition.title)")
             }
+            fflush(nil)
             exit(0)
         }
         #endif
@@ -114,6 +117,12 @@ private struct MiniAppSceneRoot: View {
                 windowConnection.update(phase: activityPhase, selectedID: selectedID)
             }
             .onChange(of: restoredOwner, initial: true) { _, restoredOwner in
+                #if DEBUG
+                if CommandLine.arguments.contains("-JibunKitSmokeReady")
+                    || CommandLine.arguments.contains("-JibunKitOpenMiniApp") {
+                    return
+                }
+                #endif
                 guard navigation.activeID == nil, let restoredOwner else { return }
                 let candidate = MiniAppID(restoredOwner)
                 guard MiniAppRegistry.registeredIDs.contains(candidate) else {
@@ -129,12 +138,42 @@ private struct MiniAppSceneRoot: View {
             // first ask whether to open JibunKit.
             .task {
                 let arguments = CommandLine.arguments
+                let smokeReady = arguments.contains("-JibunKitSmokeReady")
+                let target: String
                 if let index = arguments.firstIndex(of: "-JibunKitOpenMiniApp"), index + 1 < arguments.count {
-                    navigation.open(MiniAppID(arguments[index + 1]))
+                    target = arguments[index + 1]
+                    navigation.open(MiniAppID(target))
+                } else {
+                    target = "home"
+                    if smokeReady {
+                        navigation.showList()
+                    }
+                }
+                if smokeReady {
+                    await Self.emitSmokeReady(target: target)
                 }
             }
             #endif
     }
+
+    #if DEBUG
+    @MainActor
+    private static func emitSmokeReady(target: String) async {
+        // Yield across two main-runloop turns so SwiftUI finishes evaluating
+        // the mounted root/mini-app view and initial layout before signaling ready.
+        await Task.yield()
+        for _ in 0..<2 {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async {
+                    continuation.resume()
+                }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        print("jibunkit-smoke-ready\t\(target)")
+        fflush(nil)
+    }
+    #endif
 }
 
 /// SwiftUI needs one handler per activity type; the types come from Features.

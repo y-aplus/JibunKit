@@ -125,15 +125,20 @@ To compile a [draft](mini-apps.md#moving-an-app-in-with-migrate) with the app, n
 
 ### Launch check in the Simulator
 
-A compile check does not show whether a Feature opens. The **Launch check** workflow (`smoke-test.yml`) builds the app in Debug for the iOS Simulator, starts it once for each mini app, opens that mini app, waits a few seconds and takes a screenshot:
+A compile check does not show whether a Feature opens. The **Launch check** workflow (`smoke-test.yml`) builds the app in Debug for the iOS Simulator, starts it once per mini app across the selected appearances and locales, waits for main-thread launch readiness, and takes a screenshot:
 
 ```bash
-gh workflow run smoke-test.yml --ref <branch> [-f draft=Notes -f ignore_check=true]
+gh workflow run smoke-test.yml --ref <branch> \
+  [-f draft=Notes -f ignore_check=true] \
+  [-f appearances=light,dark -f locales=en,ja] \
+  [-f variants=light-en,dark-ja -f hang_timeout=15]
 ```
 
-Its report, printed between the `=== JibunKit import report ===` lines and in the run summary, lists each mini app as `OK` or `CRASHED`; a crash comes with its reason and the app's own frames from the Simulator's crash report. A separate job that runs no repository code attaches the screenshots to a `launch-RUN_ID` prerelease, which the report links to, and keeps only the five newest of them. The Build mini app starts it and shows the screenshots, and the **Migrate App** workflow runs it on the new draft. `Tools/smoke-test.py` does the work and can run on any Mac with a booted Simulator. The app opens mini apps through the launch arguments `-JibunKitListMiniApps` and `-JibunKitOpenMiniApp`, which exist only in Debug builds.
+Manual runs default to `appearances=light,dark` and `locales=en,ja` (switching the Simulator appearance via `simctl ui appearance` and passing `-AppleLanguages` / `-AppleLocale` per launch without rebooting the Simulator). Pass `-f variants=light-en,dark-ja` to run paired snapshots instead of the full matrix, or pass `appearances=light` with empty `locales` for a single default pass (`home.jpg`, `<id>.jpg`); **Migrate App** uses that single-pass default when calling `smoke-test.yml`.
 
-It proves only that each first screen opens in the Simulator without stopping: it taps nothing, and permission prompts, services and hardware behave differently on a device.
+Its report, printed between the `=== JibunKit import report ===` lines and in the run summary, lists each check as `OK`, `CRASHED`, or `HUNG`. A crash includes its reason and the app's own frames from the Simulator's crash report; a main-thread launch hang (`HUNG`, triggered when the app stays alive past `--hang-timeout` without signaling post-mount readiness) terminates the hung process and includes top main-thread frames sampled on macOS when available. A separate job that runs no repository code attaches the screenshots to a `launch-RUN_ID` prerelease, which the report links to, and keeps only the five newest of them. The Build mini app starts it and shows the screenshots, and the **Migrate App** workflow runs it on the new draft. `Tools/smoke-test.py` does the work and can run on any Mac with a booted Simulator (`--appearances`, `--locales`, `--variants`, `--hang-timeout`). The app lists mini apps, opens a target, and reports post-mount readiness through `-JibunKitListMiniApps`, `-JibunKitOpenMiniApp`, and `-JibunKitSmokeReady`, which exist only in Debug builds.
+
+It proves only that each first screen opens in the Simulator without crashing or hanging the main thread: it taps nothing, and permission prompts, services and hardware behave differently on a device.
 
 ## Sign and install
 

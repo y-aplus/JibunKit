@@ -176,12 +176,130 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
     case migrate(repository: String, ref: String, path: String, name: String)
     /// Connects a draft once it compiles and `check` reports nothing for it.
     case connect(name: String)
-    /// Opens every mini app in the iOS Simulator and takes screenshots; with a
-    /// draft name, connects that draft for the check only. Commits nothing.
-    case launch(draft: String)
+    /// Opens mini apps in the iOS Simulator and takes screenshots; with a draft
+    /// name, connects that draft for the check only. Commits nothing.
+    case launch(draft: String, excludedFeatures: [String] = [], changedOnly: Bool = false)
     /// Fetches and merges upstream JibunKit changes into the branch after
     /// verification (`launch`, `compile` or `fast`).
     case syncUpstream(upstream: String, ref: String, verifyMode: String)
+
+    private enum CaseKey: String, CodingKey {
+        case add, update, remove, inspect, migrate, connect, launch, syncUpstream
+    }
+
+    private enum AddKeys: String, CodingKey { case repository, ref, path, name }
+    private enum UpdateKeys: String, CodingKey { case name, ref }
+    private enum RemoveKeys: String, CodingKey { case name }
+    private enum InspectKeys: String, CodingKey { case repository, ref, path }
+    private enum MigrateKeys: String, CodingKey { case repository, ref, path, name }
+    private enum ConnectKeys: String, CodingKey { case name }
+    private enum LaunchKeys: String, CodingKey { case draft, excludedFeatures, changedOnly }
+    private enum SyncUpstreamKeys: String, CodingKey { case upstream, ref, verifyMode }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CaseKey.self)
+        guard let key = container.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Empty FeatureImportOperation"))
+        }
+        switch key {
+        case .add:
+            let nested = try container.nestedContainer(keyedBy: AddKeys.self, forKey: .add)
+            self = .add(
+                repository: try nested.decode(String.self, forKey: .repository),
+                ref: try nested.decode(String.self, forKey: .ref),
+                path: try nested.decode(String.self, forKey: .path),
+                name: try nested.decode(String.self, forKey: .name)
+            )
+        case .update:
+            let nested = try container.nestedContainer(keyedBy: UpdateKeys.self, forKey: .update)
+            self = .update(
+                name: try nested.decode(String.self, forKey: .name),
+                ref: try nested.decode(String.self, forKey: .ref)
+            )
+        case .remove:
+            let nested = try container.nestedContainer(keyedBy: RemoveKeys.self, forKey: .remove)
+            self = .remove(name: try nested.decode(String.self, forKey: .name))
+        case .inspect:
+            let nested = try container.nestedContainer(keyedBy: InspectKeys.self, forKey: .inspect)
+            self = .inspect(
+                repository: try nested.decode(String.self, forKey: .repository),
+                ref: try nested.decode(String.self, forKey: .ref),
+                path: try nested.decode(String.self, forKey: .path)
+            )
+        case .migrate:
+            let nested = try container.nestedContainer(keyedBy: MigrateKeys.self, forKey: .migrate)
+            self = .migrate(
+                repository: try nested.decode(String.self, forKey: .repository),
+                ref: try nested.decode(String.self, forKey: .ref),
+                path: try nested.decode(String.self, forKey: .path),
+                name: try nested.decode(String.self, forKey: .name)
+            )
+        case .connect:
+            let nested = try container.nestedContainer(keyedBy: ConnectKeys.self, forKey: .connect)
+            self = .connect(name: try nested.decode(String.self, forKey: .name))
+        case .launch:
+            let nested = try container.nestedContainer(keyedBy: LaunchKeys.self, forKey: .launch)
+            self = .launch(
+                draft: try nested.decodeIfPresent(String.self, forKey: .draft) ?? "",
+                excludedFeatures: try nested.decodeIfPresent([String].self, forKey: .excludedFeatures) ?? [],
+                changedOnly: try nested.decodeIfPresent(Bool.self, forKey: .changedOnly) ?? false
+            )
+        case .syncUpstream:
+            let nested = try container.nestedContainer(keyedBy: SyncUpstreamKeys.self, forKey: .syncUpstream)
+            self = .syncUpstream(
+                upstream: try nested.decode(String.self, forKey: .upstream),
+                ref: try nested.decode(String.self, forKey: .ref),
+                verifyMode: try nested.decode(String.self, forKey: .verifyMode)
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CaseKey.self)
+        switch self {
+        case let .add(repository, ref, path, name):
+            var nested = container.nestedContainer(keyedBy: AddKeys.self, forKey: .add)
+            try nested.encode(repository, forKey: .repository)
+            try nested.encode(ref, forKey: .ref)
+            try nested.encode(path, forKey: .path)
+            try nested.encode(name, forKey: .name)
+        case let .update(name, ref):
+            var nested = container.nestedContainer(keyedBy: UpdateKeys.self, forKey: .update)
+            try nested.encode(name, forKey: .name)
+            try nested.encode(ref, forKey: .ref)
+        case let .remove(name):
+            var nested = container.nestedContainer(keyedBy: RemoveKeys.self, forKey: .remove)
+            try nested.encode(name, forKey: .name)
+        case let .inspect(repository, ref, path):
+            var nested = container.nestedContainer(keyedBy: InspectKeys.self, forKey: .inspect)
+            try nested.encode(repository, forKey: .repository)
+            try nested.encode(ref, forKey: .ref)
+            try nested.encode(path, forKey: .path)
+        case let .migrate(repository, ref, path, name):
+            var nested = container.nestedContainer(keyedBy: MigrateKeys.self, forKey: .migrate)
+            try nested.encode(repository, forKey: .repository)
+            try nested.encode(ref, forKey: .ref)
+            try nested.encode(path, forKey: .path)
+            try nested.encode(name, forKey: .name)
+        case let .connect(name):
+            var nested = container.nestedContainer(keyedBy: ConnectKeys.self, forKey: .connect)
+            try nested.encode(name, forKey: .name)
+        case let .launch(draft, excludedFeatures, changedOnly):
+            var nested = container.nestedContainer(keyedBy: LaunchKeys.self, forKey: .launch)
+            try nested.encode(draft, forKey: .draft)
+            if !excludedFeatures.isEmpty {
+                try nested.encode(excludedFeatures, forKey: .excludedFeatures)
+            }
+            if changedOnly {
+                try nested.encode(changedOnly, forKey: .changedOnly)
+            }
+        case let .syncUpstream(upstream, ref, verifyMode):
+            var nested = container.nestedContainer(keyedBy: SyncUpstreamKeys.self, forKey: .syncUpstream)
+            try nested.encode(upstream, forKey: .upstream)
+            try nested.encode(ref, forKey: .ref)
+            try nested.encode(verifyMode, forKey: .verifyMode)
+        }
+    }
 
     public var workflow: String {
         switch self {
@@ -223,22 +341,36 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
     public var inputs: [String: String] {
         switch self {
         case let .add(repository, ref, path, name):
-            ["operation": "add", "repository": repository, "ref": ref, "path": path, "name": name]
+            return ["operation": "add", "repository": repository, "ref": ref, "path": path, "name": name]
         case let .update(name, ref):
-            ["operation": "update", "name": name, "ref": ref]
+            return ["operation": "update", "name": name, "ref": ref]
         case let .remove(name):
-            ["operation": "remove", "name": name]
+            return ["operation": "remove", "name": name]
         case let .inspect(repository, ref, path):
-            ["repository": repository, "ref": ref, "path": path]
+            return ["repository": repository, "ref": ref, "path": path]
         case let .migrate(repository, ref, path, name):
-            ["repository": repository, "ref": ref, "path": path, "name": name]
+            return ["repository": repository, "ref": ref, "path": path, "name": name]
         case let .connect(name):
-            ["name": name]
-        case let .launch(draft):
-            // A draft is opened even while `check` still reports findings; the report lists them.
-            draft.isEmpty ? [:] : ["draft": draft, "ignore_check": "true"]
+            return ["name": name]
+        case let .launch(draft, excludedFeatures, changedOnly):
+            var result: [String: String] = [:]
+            if !draft.isEmpty {
+                // A draft is opened even while `check` still reports findings; the report lists them.
+                result["draft"] = draft
+                result["ignore_check"] = "true"
+            } else if changedOnly {
+                result["changed_only"] = "true"
+            }
+            let excluded = Set(excludedFeatures
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty && $0 != "builder" })
+                .sorted()
+            if !excluded.isEmpty {
+                result["exclude_features"] = excluded.joined(separator: ",")
+            }
+            return result
         case let .syncUpstream(upstream, ref, verifyMode):
-            ["upstream": upstream, "upstream_ref": ref, "verify_mode": verifyMode]
+            return ["upstream": upstream, "upstream_ref": ref, "verify_mode": verifyMode]
         }
     }
 }

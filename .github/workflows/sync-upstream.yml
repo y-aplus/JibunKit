@@ -25,6 +25,10 @@ on:
         type: choice
         options: [compile, launch, fast]
         default: "launch"
+      exclude_features:
+        description: Comma-separated Feature IDs to omit during verification builds (e.g. counter,reminder)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -171,6 +175,7 @@ jobs:
       UPSTREAM_REF: ${{ inputs.upstream_ref }}
       UPSTREAM_SHA: ${{ needs.plan.outputs.upstream_sha }}
       VERIFY_MODE: ${{ inputs.verify_mode }}
+      TUIST_EXCLUDED_FEATURES: ${{ inputs.exclude_features }}
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -212,6 +217,26 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          if [[ -n "${TUIST_EXCLUDED_FEATURES:-}" ]]; then
+            normalized_excluded=""
+            IFS=',' read -ra excluded_ids <<< "$TUIST_EXCLUDED_FEATURES"
+            for raw_id in "${excluded_ids[@]}"; do
+              id="${raw_id#"${raw_id%%[![:space:]]*}"}"
+              id="${id%"${id##*[![:space:]]}"}"
+              [[ -z "$id" ]] && continue
+              if [[ ! "$id" =~ ^[a-z][a-z0-9._-]*$ ]]; then
+                echo "Invalid Feature ID in exclude_features: $id" >&2
+                exit 1
+              fi
+              [[ "$id" == "builder" ]] && continue
+              normalized_excluded="${normalized_excluded:+${normalized_excluded},}$id"
+            done
+            if [[ -n "$normalized_excluded" ]]; then
+              export TUIST_EXCLUDED_FEATURES="$normalized_excluded"
+            else
+              unset TUIST_EXCLUDED_FEATURES
+            fi
+          fi
           status=0
           {
             tuist generate --no-open && xcodebuild build \
@@ -277,6 +302,26 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          if [[ -n "${TUIST_EXCLUDED_FEATURES:-}" ]]; then
+            normalized_excluded=""
+            IFS=',' read -ra excluded_ids <<< "$TUIST_EXCLUDED_FEATURES"
+            for raw_id in "${excluded_ids[@]}"; do
+              id="${raw_id#"${raw_id%%[![:space:]]*}"}"
+              id="${id%"${id##*[![:space:]]}"}"
+              [[ -z "$id" ]] && continue
+              if [[ ! "$id" =~ ^[a-z][a-z0-9._-]*$ ]]; then
+                echo "Invalid Feature ID in exclude_features: $id" >&2
+                exit 1
+              fi
+              [[ "$id" == "builder" ]] && continue
+              normalized_excluded="${normalized_excluded:+${normalized_excluded},}$id"
+            done
+            if [[ -n "$normalized_excluded" ]]; then
+              export TUIST_EXCLUDED_FEATURES="$normalized_excluded"
+            else
+              unset TUIST_EXCLUDED_FEATURES
+            fi
+          fi
           xcrun simctl boot "$SIMULATOR_ID" > /dev/null 2>&1 &
           boot_pid=$!
           status=0

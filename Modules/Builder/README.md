@@ -14,15 +14,15 @@ The token is kept in the Keychain under this Feature's own service; the reposito
 
 ## Use
 
-Tap **Build the IPA**. The app may be closed while GitHub builds, which usually takes a few minutes. If you allow it, a notification a few minutes later reminds you to come back; it is sent at the expected time, not when GitHub finishes, so the build may still be running. When the run has finished, tap **Install with SideStore**.
+Tap **Build the IPA**. The app may be closed while GitHub builds, which usually takes a few minutes. If you allow it, a notification a few minutes later reminds you to come back; it is sent at the expected time, not when GitHub finishes, so the build may still be running. When the run has finished, tap **Install with SideStore**. If this phone has not downloaded the build's IPA yet, Build downloads it in the foreground first and then hands off to Shortcuts.
 
 **Install with SideStore** runs a shortcut named **Install JibunKit** (in Japanese, **JibunKitをインストール**), which you make once in the Shortcuts app:
 
 1. Make a new shortcut with that name.
-2. In the search field at the bottom, search for JibunKit and add **Get the Built JibunKit IPA**. It follows the last build requested in Build, downloads its IPA if this phone does not have it yet and returns it. It stops with a message when nothing is set up, the build has not finished or it failed. Its text is English in every language.
+2. In the search field at the bottom, search for JibunKit and add **Get the Built JibunKit IPA**. It returns the downloaded IPA of the last build requested in Build (or follows the build and downloads it as a fallback when the shortcut is started directly without opening Build first). It stops with a message when nothing is set up, the build has not finished or it failed. Its text is English in every language.
 3. Search for SideStore and add its **Install** action (**Install IPA File**). Touch and hold its IPA File and choose the first action's result; tapping IPA File only opens the Files picker. When connected, the Install action shows **Get the Built JibunKit IPA** under it.
 
-The shortcut can also be run on its own, from the Home Screen or Siri, once a build has been requested. If **Install with SideStore** cannot find the shortcut, Build opens the setup guide automatically (it is also available from **Settings**).
+The shortcut can also be run on its own, from the Home Screen or Siri, once a build has been requested. Because Build launches `shortcuts://run-shortcut` without `x-error`, Shortcuts and SideStore stay on screen to show native errors (such as VPN errors); if the shortcut has not been created yet, returning to Build opens the setup guide automatically (it is also available from **Settings**).
 
 Without the shortcut, tap **Download the IPA**, then **Share the IPA**. In the 2026-10-12 device check SideStore was listed in the share sheet but tapping it did nothing; choosing **Save to Files** and adding the IPA with SideStore's **+** button installed it.
 
@@ -63,7 +63,7 @@ To see what a repository that is not a JibunKit Feature yet, such as an ordinary
 To move such an app in, also enter a name under `Modules/` and tap **Migrate the App**. The **Migrate App** workflow runs `python3 Tools/jibunkit-feature.py migrate`, commits the result to the branch as a draft, which does not change builds, and opens it in the iOS Simulator; this takes about fifteen minutes. The **Report** shows what changed, what is still to change and the compile errors, or, when it compiles, whether it opened, with a screenshot. Drafts are listed under the imported Features: **Connect** starts the **Connect Draft** workflow, which compiles the app with the draft and connects it only when that passes and `check` reports nothing; **Open in the Simulator** runs the Launch check with the draft connected for that run only; **Open the Report on GitHub** shows its `MIGRATION.md`; **Remove** deletes it ([details](../../docs/mini-apps.md#moving-an-app-in-with-migrate)).
 
 
-**Open Every Mini App in the Simulator** starts the **Launch check** workflow (`.github/workflows/smoke-test.yml`) on the branch. It builds the app for the iOS Simulator, opens each mini app and takes a screenshot of each, which Builder shows under the report, so a mini app that stops at launch or shows an empty screen is found before you install the IPA ([details](../../docs/build.md#launch-check-in-the-simulator)). It commits nothing.
+Under **Apps & Features**, **Open Changed Mini Apps in the Simulator** and **Open All Included Mini Apps in the Simulator** start the **Launch check** workflow (`.github/workflows/smoke-test.yml`) on the branch, passing your active **Included in Build** exclusions (`exclude_features`). **Open Changed Mini Apps in the Simulator** (`changed_only=true`) checks only the mini app list and mini apps whose sources changed since the latest `build-*` tag (falling back to all included mini apps when shared host foundation files changed), while **Open All Included Mini Apps in the Simulator** checks every included mini app; a draft row's **Open in the Simulator** checks only the mini app list and that draft. Builder shows the screenshots under the report so a mini app that stops at launch or shows an empty screen is found before you install the IPA ([details](../../docs/build.md#launch-check-in-the-simulator)). It commits nothing.
 
 ## Boundaries
 

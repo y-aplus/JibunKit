@@ -110,13 +110,17 @@ public struct BuilderRootView: View {
             progressRow
             if model.installableRun != nil {
                 Button {
-                    let url = model.beginShortcutInstall()
-                    openURL(url) { accepted in
-                        model.handleShortcutOpenResult(accepted: accepted)
+                    Task {
+                        if let url = await model.prepareAndBeginShortcutInstall() {
+                            openURL(url) { accepted in
+                                model.handleShortcutOpenResult(accepted: accepted)
+                            }
+                        }
                     }
                 } label: {
                     Label { Text("Install with SideStore", bundle: .module) } icon: { Image(systemName: "arrow.down.app") }
                 }
+                .disabled(model.isWorking)
                 .accessibilityIdentifier("builder.installWithSideStore")
             }
             if let ipaURL = model.readyIPAURL {
@@ -317,7 +321,7 @@ public struct BuilderRootView: View {
             return String(localized: "Migrate \(name)", bundle: .module)
         case let .connect(name):
             return String(localized: "Connect \(name)", bundle: .module)
-        case let .launch(draft):
+        case let .launch(draft, _, _):
             return draft.isEmpty ? String(localized: "Simulator check", bundle: .module)
                                  : String(localized: "Simulator check of \(draft)", bundle: .module)
         case .syncUpstream:
@@ -404,7 +408,14 @@ private struct BuilderFeaturesView: View {
                         Button { Task { await model.startImport(.connect(name: draft.name)) } } label: {
                             Label { Text("Connect", bundle: .module) } icon: { Image(systemName: "link") }
                         }
-                        Button { Task { await model.startImport(.launch(draft: draft.name)) } } label: {
+                        Button {
+                            Task {
+                                await model.startImport(.launch(
+                                    draft: draft.name,
+                                    excludedFeatures: model.activeExcludedFeatureIDs
+                                ))
+                            }
+                        } label: {
                             Label { Text("Open in the Simulator", bundle: .module) } icon: { Image(systemName: "iphone") }
                         }
                         if let repository = model.state.repository,
@@ -434,8 +445,30 @@ private struct BuilderFeaturesView: View {
             }
 
             Section {
-                Button { Task { await model.startImport(.launch(draft: "")) } } label: {
-                    Text("Open Every Mini App in the Simulator", bundle: .module)
+                Button {
+                    Task {
+                        await model.startImport(.launch(
+                            draft: "",
+                            excludedFeatures: model.activeExcludedFeatureIDs,
+                            changedOnly: true
+                        ))
+                    }
+                } label: {
+                    Text("Open Changed Mini Apps in the Simulator", bundle: .module)
+                }
+                .disabled(!model.canImport)
+                .accessibilityIdentifier("builder.launchChanged")
+
+                Button {
+                    Task {
+                        await model.startImport(.launch(
+                            draft: "",
+                            excludedFeatures: model.activeExcludedFeatureIDs,
+                            changedOnly: false
+                        ))
+                    }
+                } label: {
+                    Text("Open All Included Mini Apps in the Simulator", bundle: .module)
                 }
                 .disabled(!model.canImport)
                 .accessibilityIdentifier("builder.launch")

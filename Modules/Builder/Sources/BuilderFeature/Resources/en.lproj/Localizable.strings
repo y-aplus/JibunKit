@@ -48,6 +48,7 @@
 "The repository has no %@ workflow. Update it from JibunKit first." = "The repository has no %@ workflow. Update it from JibunKit first.";
 "GitHub did not start the import. Check the repository's Actions page." = "GitHub did not start the import. Check the repository's Actions page.";
 "Requested (~1 min)." = "Requested (~1 min).";
+"Requested (~5 min)." = "Requested (~5 min).";
 "Requested (~10 min)." = "Requested (~10 min).";
 "Requested (~15 min)." = "Requested (~15 min).";
 
@@ -92,7 +93,8 @@
 "Migrate the App" = "Migrate the App";
 "Check Compatibility commits nothing. Migrate imports an iOS app as a draft (requires a name)." = "Check Compatibility commits nothing. Migrate imports an iOS app as a draft (requires a name).";
 "Open in the Simulator" = "Open in the Simulator";
-"Open Every Mini App in the Simulator" = "Open Every Mini App in the Simulator";
+"Open Changed Mini Apps in the Simulator" = "Open Changed Mini Apps in the Simulator";
+"Open All Included Mini Apps in the Simulator" = "Open All Included Mini Apps in the Simulator";
 "Mini app list" = "Mini app list";
 "Simulator check" = "Simulator check";
 "Simulator check of %@" = "Simulator check of %@";

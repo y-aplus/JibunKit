@@ -48,6 +48,7 @@
 "The repository has no %@ workflow. Update it from JibunKit first." = "リポジトリに%@ワークフローがありません。先にJibunKitの更新を取り込んでください。";
 "GitHub did not start the import. Check the repository's Actions page." = "GitHubが取り込みを開始しませんでした。リポジトリのActionsページを確認してください。";
 "Requested (~1 min)." = "依頼しました（約1分）。";
+"Requested (~5 min)." = "依頼しました（約5分）。";
 "Requested (~10 min)." = "依頼しました（約10分）。";
 "Requested (~15 min)." = "依頼しました（約15分）。";
 
@@ -92,7 +93,8 @@
 "Migrate the App" = "アプリを移行";
 "Check Compatibility commits nothing. Migrate imports an iOS app as a draft (requires a name)." = "互換性チェックはコミットしません。移行はアプリを下書きとして取り込みます（Modules内の名前が必要）。";
 "Open in the Simulator" = "シミュレーターで開く";
-"Open Every Mini App in the Simulator" = "全ミニアプリをシミュレーターで開く";
+"Open Changed Mini Apps in the Simulator" = "変更分をシミュレーターで開く";
+"Open All Included Mini Apps in the Simulator" = "含める全ミニアプリをシミュレーターで開く";
 "Mini app list" = "ミニアプリ一覧";
 "Simulator check" = "シミュレーター確認";
 "Simulator check of %@" = "%@のシミュレーター確認";

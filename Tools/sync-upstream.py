@@ -23,6 +23,8 @@ import sys
 
 DEFAULT_UPSTREAM = "y-aplus/JibunKit"
 DEFAULT_REF = "main"
+DEFAULT_GIT_USER_NAME = "github-actions[bot]"
+DEFAULT_GIT_USER_EMAIL = "41898283+github-actions[bot]@users.noreply.github.com"
 MODULE_FEATURES_PATH = "Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift"
 DERIVED_OWNED_EXACT = {
     "Tuist/ProjectDescriptionHelpers/EnabledFeatureBuildRequirements.swift",
@@ -74,6 +76,18 @@ def run_cmd(command: list[str], cwd: Path, check: bool = True) -> subprocess.Com
 
 def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     return run_cmd(["git", *args], cwd=cwd, check=check)
+
+
+def git_identity_args(repo_root: Path) -> list[str]:
+    """Return per-command `-c user.*=...` overrides only when Git identity is unset."""
+    args: list[str] = []
+    name_proc = git(repo_root, "config", "--get", "user.name", check=False)
+    if name_proc.returncode != 0 or not name_proc.stdout.strip():
+        args.extend(["-c", f"user.name={DEFAULT_GIT_USER_NAME}"])
+    email_proc = git(repo_root, "config", "--get", "user.email", check=False)
+    if email_proc.returncode != 0 or not email_proc.stdout.strip():
+        args.extend(["-c", f"user.email={DEFAULT_GIT_USER_EMAIL}"])
+    return args
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -194,13 +208,14 @@ def fetch_upstream(repo_root: Path, fetch_url: str, ref: str, expect_sha: str | 
 
 
 def abort_merge(repo_root: Path, had_module_features: bool) -> None:
+    identity_args = git_identity_args(repo_root)
     merge_head = git(repo_root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
     if merge_head.returncode == 0:
-        aborted = git(repo_root, "merge", "--abort", check=False)
+        aborted = git(repo_root, *identity_args, "merge", "--abort", check=False)
         if aborted.returncode != 0:
-            git(repo_root, "reset", "--merge", check=False)
+            git(repo_root, *identity_args, "reset", "--merge", check=False)
     else:
-        git(repo_root, "reset", "--merge", check=False)
+        git(repo_root, *identity_args, "reset", "--merge", check=False)
     if not had_module_features:
         generated = repo_root / MODULE_FEATURES_PATH
         if generated.exists():
@@ -361,7 +376,8 @@ def sync_upstream(
     workflows_changed = detect_incoming_workflows(repo_root, upstream_sha)
     had_module_features = git(repo_root, "cat-file", "-e", f"HEAD:{MODULE_FEATURES_PATH}", check=False).returncode == 0
 
-    merge = git(repo_root, "merge", "--no-commit", "--no-ff", upstream_sha, check=False)
+    identity_args = git_identity_args(repo_root)
+    merge = git(repo_root, *identity_args, "merge", "--no-commit", "--no-ff", upstream_sha, check=False)
     conflicts = sorted(
         line.strip()
         for line in git(repo_root, "diff", "--name-only", "--diff-filter=U").stdout.splitlines()
@@ -483,7 +499,7 @@ def sync_upstream(
         )
 
     commit_message = f"Merge upstream {display_upstream}@{display_ref} ({short_sha})"
-    git(repo_root, "commit", "--no-edit", "-m", commit_message)
+    git(repo_root, *identity_args, "commit", "--no-edit", "-m", commit_message)
     merged_sha = git(repo_root, "rev-parse", "HEAD").stdout.strip()
 
     if push:

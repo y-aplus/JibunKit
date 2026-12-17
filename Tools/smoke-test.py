@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Open every mini app of a built JibunKit app in a booted iOS Simulator.
+"""Open mini apps of a built JibunKit app in a booted iOS Simulator.
 
   python3 Tools/smoke-test.py --simulator UDID --app path/to/JibunKit_App.app \\
       --output DIR [--screenshot-url URL] \\
       [--appearances light,dark] [--locales en,ja] [--variants light-en,dark-ja] \\
-      [--hang-timeout 30]
+      [--only counter,notes] [--skip-note TEXT] [--hang-timeout 30]
+  python3 Tools/smoke-test.py --plan-targets [--repo-root DIR] [--baseline REF] \\
+      [--exclude-features counter,reminder]
 
 installs the app (a Debug build for the Simulator), asks it for its mini apps
 (`-JibunKitListMiniApps`), then for each configured appearance/locale variant
@@ -51,6 +53,9 @@ LOCALE_DEFAULTS = {
     "ja": ("ja", "ja_JP"),
 }
 SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_-]+$")
+SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+MODULE_FEATURES_PATH = "Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift"
+SHARED_HOST_ROOT_FILES = {"Project.swift", "Package.swift", "Package.resolved"}
 DEFAULT_WAIT = 2.0
 LEGACY_WAIT = 6.0
 DEFAULT_HANG_TIMEOUT = 30.0
@@ -157,6 +162,199 @@ def resolve_variants(appearances=None, locales=None, variants=None):
 def is_default_single_variant(variants):
     """Whether the run is the single backward-compatible default (light, Simulator locale)."""
     return variants == [Variant("light", "")]
+
+
+def parse_only_targets(value):
+    """Parse comma-separated target IDs for `--only`, deduplicated in order."""
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    if not items:
+        raise Failure("--only must list at least one mini app ID (or 'home').")
+    result = []
+    seen = set()
+    for item in items:
+        if not SAFE_ID.fullmatch(item):
+            raise Failure(f"Unsupported target ID {item!r} in --only.")
+        lowered = item.lower()
+        if lowered not in seen:
+            seen.add(lowered)
+            result.append(item)
+    return result
+
+
+def filter_targets(apps, only=None):
+    """Filter discovered mini apps to `--only` targets while keeping `home` first."""
+    base = [("home", "Mini app list")]
+    if only is None or not str(only).strip():
+        return base + list(apps)
+    requested = parse_only_targets(str(only))
+    known = {app_id.lower() for app_id, _ in apps}
+    missing = [item for item in requested if item.lower() != "home" and item.lower() not in known]
+    if missing:
+        raise Failure(f"Requested mini app(s) not found in the built app: {', '.join(missing)}.")
+    requested_lower = {item.lower() for item in requested}
+    filtered = [item for item in apps if item[0].lower() in requested_lower]
+    return base + filtered
+
+
+def is_shared_host_path(path):
+    """Whether a repository-relative path modifies shared host/foundation code."""
+    normalized = path.replace("\\", "/").lstrip("./")
+    if normalized.startswith("Sources/"):
+        return True
+    if normalized in SHARED_HOST_ROOT_FILES:
+        return True
+    if normalized.startswith("Tuist/") and normalized != MODULE_FEATURES_PATH:
+        return True
+    return False
+
+
+def _git_output(repo_root, *args):
+    return subprocess.run(
+        ["git", *args],
+        cwd=repo_root,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+    )
+
+
+def _normalize_excluded_ids(excluded_ids):
+    if excluded_ids is None:
+        return set()
+    if isinstance(excluded_ids, str):
+        raw_items = excluded_ids.split(",")
+    else:
+        raw_items = excluded_ids
+    return {
+        item.strip().lower()
+        for item in raw_items
+        if item and item.strip() and item.strip().lower() != "builder"
+    }
+
+
+def select_changed_targets(repo_root, baseline_ref=None, excluded_ids=()):
+    """Plan which mini apps to open in Simulator based on Git diff since the latest `build-*` tag.
+
+    Returns a dict with keys: `mode` (`all`, `subset`, or `home_only`), `targets`,
+    `only` (CSV suitable for `--only`, empty for `all`), `baseline`, `skipped_count`, and `note`.
+    """
+    repo = Path(repo_root).resolve()
+    excluded = _normalize_excluded_ids(excluded_ids)
+
+    baseline = None
+    if baseline_ref:
+        verify = _git_output(repo, "rev-parse", "--verify", f"{baseline_ref}^{{commit}}")
+        if verify.returncode == 0:
+            baseline = baseline_ref
+    else:
+        tags_proc = _git_output(repo, "tag", "--list", "build-*", "--sort=-creatordate")
+        tags = [line.strip() for line in tags_proc.stdout.splitlines() if line.strip()] if tags_proc.returncode == 0 else []
+        for tag in tags:
+            if _git_output(repo, "merge-base", "--is-ancestor", tag, "HEAD").returncode == 0:
+                baseline = tag
+                break
+        if baseline is None and tags:
+            baseline = tags[0]
+        if baseline is None:
+            parent = _git_output(repo, "rev-parse", "--verify", "HEAD~1^{commit}")
+            if parent.returncode == 0:
+                baseline = "HEAD~1"
+
+    if baseline is None:
+        return {
+            "mode": "all",
+            "targets": None,
+            "only": "",
+            "baseline": None,
+            "skipped_count": 0,
+            "note": "",
+        }
+
+    is_ancestor = _git_output(repo, "merge-base", "--is-ancestor", baseline, "HEAD").returncode == 0
+    diff_spec = f"{baseline}..HEAD" if is_ancestor else f"{baseline}...HEAD"
+    diff_proc = _git_output(repo, "diff", "--name-only", diff_spec)
+    if diff_proc.returncode != 0:
+        return {
+            "mode": "all",
+            "targets": None,
+            "only": "",
+            "baseline": baseline,
+            "skipped_count": 0,
+            "note": "",
+        }
+
+    changed_paths = [line.strip() for line in diff_proc.stdout.splitlines() if line.strip()]
+    if any(is_shared_host_path(path) for path in changed_paths):
+        return {
+            "mode": "all",
+            "targets": None,
+            "only": "",
+            "baseline": baseline,
+            "skipped_count": 0,
+            "note": f"Host foundation changed since {baseline}; checked all included mini apps.",
+        }
+
+    included_ids = set()
+    if (repo / "Sources/CounterFeature").is_dir() and "counter" not in excluded:
+        included_ids.add("counter")
+    if (repo / "Sources/ReminderFeature").is_dir() and "reminder" not in excluded:
+        included_ids.add("reminder")
+
+    dir_to_id = {}
+    modules_dir = repo / "Modules"
+    if modules_dir.is_dir():
+        for child in sorted(modules_dir.iterdir()):
+            if not child.is_dir():
+                continue
+            manifest = child / "JibunKitFeature.json"
+            if not manifest.is_file():
+                continue
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict) or data.get("draft") is True:
+                continue
+            feature_id = str(data.get("id") or "").strip()
+            if not feature_id or feature_id.lower() in excluded:
+                continue
+            dir_to_id[child.name] = feature_id
+            included_ids.add(feature_id.lower())
+
+    changed_dirs = set()
+    for path in changed_paths:
+        normalized = path.replace("\\", "/").lstrip("./")
+        if normalized.startswith("Modules/"):
+            parts = normalized.split("/")
+            if len(parts) >= 2 and parts[1]:
+                changed_dirs.add(parts[1])
+
+    changed_ids = sorted({dir_to_id[name] for name in changed_dirs if name in dir_to_id}, key=str.lower)
+    if changed_ids:
+        changed_lower = {item.lower() for item in changed_ids}
+        skipped_count = len([item for item in included_ids if item not in changed_lower])
+        if skipped_count > 0:
+            note = f"Checked changed mini apps since {baseline} ({skipped_count} unchanged skipped)."
+        else:
+            note = f"Checked changed mini apps since {baseline}."
+        return {
+            "mode": "subset",
+            "targets": ["home", *changed_ids],
+            "only": ",".join(changed_ids),
+            "baseline": baseline,
+            "skipped_count": skipped_count,
+            "note": note,
+        }
+
+    return {
+        "mode": "home_only",
+        "targets": ["home"],
+        "only": "home",
+        "baseline": baseline,
+        "skipped_count": len(included_ids),
+        "note": f"No mini app sources changed since {baseline}; checked the mini app list only.",
+    }
 
 
 def locale_arguments(locale):
@@ -461,7 +659,7 @@ def launch(simulator, bundle_id, *arguments):
     return simctl("launch", "--terminate-running-process", simulator, bundle_id, *arguments, timeout=60)
 
 
-def format_report(device, results, crashed_launch, screenshot_url, variants=None):
+def format_report(device, results, crashed_launch, screenshot_url, variants=None, skip_note=None):
     if crashed_launch is not None:
         lines = ["JibunKit stopped before it listed its mini apps:"] + [f"  {line}" for line in crashed_launch]
     elif variants and not is_default_single_variant(variants):
@@ -472,6 +670,8 @@ def format_report(device, results, crashed_launch, screenshot_url, variants=None
         ]
     else:
         lines = [f"Opened {len(results)} mini app(s) in the iOS Simulator ({device}), Debug build:"]
+    if crashed_launch is None and skip_note and skip_note.strip():
+        lines.append(skip_note.strip())
     for entry in results:
         if len(entry) == 6:
             app_id, title, status, details, image, variant_label = entry
@@ -571,9 +771,9 @@ def check_target(simulator, bundle_id, app_name, target_id, title, variant, vari
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--simulator", required=True, help="UDID of a booted iOS Simulator")
-    parser.add_argument("--app", required=True, type=Path, help="The built app (Debug, iphonesimulator)")
-    parser.add_argument("--output", required=True, type=Path, help="Directory for screenshots and report.txt")
+    parser.add_argument("--simulator", help="UDID of a booted iOS Simulator")
+    parser.add_argument("--app", type=Path, help="The built app (Debug, iphonesimulator)")
+    parser.add_argument("--output", type=Path, help="Directory for screenshots and report.txt")
     parser.add_argument("--screenshot-url", help="Where the screenshots will be published, for the report")
     parser.add_argument("--wait", type=float, default=None,
                         help="Seconds to settle after launch readiness (default: 2s, or 6s without ready marker)")
@@ -585,12 +785,37 @@ def main(argv=None):
                         help="Comma-separated launch locales such as en,ja (default: Simulator locale)")
     parser.add_argument("--variants", default=None,
                         help="Comma-separated appearance[-locale] pairs such as light-en,dark-ja")
+    parser.add_argument("--only", default=None,
+                        help="Comma-separated mini app IDs to check in addition to home (or 'home' only)")
+    parser.add_argument("--skip-note", default=None,
+                        help="Optional summary note line included in report.txt")
+    parser.add_argument("--plan-targets", action="store_true",
+                        help="Print JSON target plan from Git diff since the latest build-* tag and exit")
+    parser.add_argument("--repo-root", type=Path, default=None,
+                        help="Repository root for --plan-targets (default: current directory)")
+    parser.add_argument("--baseline", default=None,
+                        help="Baseline Git ref for --plan-targets (default: latest build-* tag)")
+    parser.add_argument("--exclude-features", default="",
+                        help="Comma-separated excluded Feature IDs for --plan-targets")
     args = parser.parse_args(argv)
 
+    if args.plan_targets:
+        plan = select_changed_targets(
+            args.repo_root or Path.cwd(),
+            baseline_ref=args.baseline,
+            excluded_ids=args.exclude_features,
+        )
+        print(json.dumps(plan, indent=2))
+        return 0
+
+    if not args.simulator or not args.app or not args.output:
+        raise Failure("--simulator, --app, and --output are required unless --plan-targets is set.")
     if args.hang_timeout <= 0:
         raise Failure("--hang-timeout must be greater than 0.")
     if args.wait is not None and args.wait < 0:
         raise Failure("--wait must be 0 or greater.")
+    if args.only is not None and args.only.strip():
+        parse_only_targets(args.only)
     variants = resolve_variants(appearances=args.appearances, locales=args.locales, variants=args.variants)
 
     bundle_id = plistlib.loads((args.app / "Info.plist").read_bytes())["CFBundleIdentifier"]
@@ -638,7 +863,7 @@ def main(argv=None):
                         f"No mini apps were listed (exit status {listing.returncode}).",
                         *[line for line in (listing.stdout + listing.stderr).strip().splitlines()[-10:]]]
             else:
-                targets = [("home", "Mini app list"), *apps]
+                targets = filter_targets(apps, only=args.only)
                 for variant in variants:
                     if current_appearance != variant.appearance:
                         simctl("ui", args.simulator, "appearance", variant.appearance)
@@ -668,7 +893,14 @@ def main(argv=None):
         if changed_appearance and current_appearance != "light":
             simctl("ui", args.simulator, "appearance", "light", check=False)
 
-    report = format_report(device, results, crashed_launch, args.screenshot_url, variants=variants)
+    report = format_report(
+        device,
+        results,
+        crashed_launch,
+        args.screenshot_url,
+        variants=variants,
+        skip_note=args.skip_note,
+    )
     (args.output / "report.txt").write_text(report + "\n", encoding="utf-8")
     print(report)
     stamp = datetime.now().strftime("%H:%M:%S")

@@ -1,5 +1,6 @@
 """Tests for Tools/sync-upstream.py and .github/workflows/sync-upstream.yml."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -102,10 +103,11 @@ class SyncUpstreamTests(unittest.TestCase):
         run_git(derived, "push", "-u", "origin", "main")
         return upstream, origin_bare, derived
 
-    def run_sync(self, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    def run_sync(self, cwd: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(TOOL), *args],
             cwd=cwd,
+            env=env,
             text=True,
             encoding="utf-8",
             capture_output=True,
@@ -319,6 +321,71 @@ class SyncUpstreamTests(unittest.TestCase):
             self.assertIsNone(data["merged_sha"])
             self.assertEqual(run_git(derived, "rev-parse", "HEAD"), before)
             self.assertIn("Sources/JibunKit/App.swift", run_git(derived, "diff", "--cached", "--name-only"))
+
+    def test_succeeds_without_git_identity_configured_and_respects_existing_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            upstream, _, derived = self.make_repos(tmp)
+            write_file(upstream / "Sources/JibunKit/App.swift", "// v2\n")
+            commit_all(upstream, "Upstream v2")
+
+            # Remove repo-level identity and scrub global/system/env identity just like a clean GitHub runner.
+            run_git(derived, "config", "--unset", "user.name")
+            run_git(derived, "config", "--unset", "user.email")
+            empty_home = Path(tmp) / "empty-home"
+            empty_home.mkdir()
+            clean_env = {
+                key: value
+                for key, value in os.environ.items()
+                if key not in {
+                    "GIT_AUTHOR_NAME",
+                    "GIT_AUTHOR_EMAIL",
+                    "GIT_COMMITTER_NAME",
+                    "GIT_COMMITTER_EMAIL",
+                    "EMAIL",
+                    "GIT_CONFIG_PARAMETERS",
+                    "GIT_CONFIG_COUNT",
+                }
+            }
+            clean_env["HOME"] = str(empty_home)
+            clean_env["GIT_CONFIG_NOSYSTEM"] = "1"
+            clean_env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+
+            before = run_git(derived, "rev-parse", "HEAD")
+            dry = self.run_sync(derived, "--upstream", str(upstream), "--ref", "main", "--dry-run", "--json", env=clean_env)
+            self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+            dry_data = json.loads(dry.stdout)
+            self.assertEqual(dry_data["status"], "merged")
+            self.assertTrue(dry_data["dry_run"])
+            self.assertEqual(run_git(derived, "rev-parse", "HEAD"), before)
+            self.assertEqual(run_git(derived, "status", "--porcelain"), "")
+
+            merged = self.run_sync(derived, "--upstream", str(upstream), "--ref", "main", "--json", env=clean_env)
+            self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+            merged_data = json.loads(merged.stdout)
+            self.assertEqual(merged_data["status"], "merged")
+            self.assertIsNotNone(merged_data["merged_sha"])
+            ident = run_git(derived, "log", "-1", "--format=%cn|%ce")
+            self.assertEqual(ident, "github-actions[bot]|41898283+github-actions[bot]@users.noreply.github.com")
+            # Must not mutate repository or global git config.
+            local_name = subprocess.run(
+                ["git", "config", "--local", "--get", "user.name"],
+                cwd=derived,
+                env=clean_env,
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(local_name.returncode, 0)
+
+            # When user.name and user.email ARE configured, preserve them on the merge commit.
+            run_git(derived, "config", "user.name", "Custom Owner")
+            run_git(derived, "config", "user.email", "owner@example.com")
+            write_file(upstream / "Sources/JibunKit/App.swift", "// v3\n")
+            commit_all(upstream, "Upstream v3")
+
+            merged_custom = self.run_sync(derived, "--upstream", str(upstream), "--ref", "main", "--json", env=clean_env)
+            self.assertEqual(merged_custom.returncode, 0, merged_custom.stdout + merged_custom.stderr)
+            custom_ident = run_git(derived, "log", "-1", "--format=%cn|%ce")
+            self.assertEqual(custom_ident, "Custom Owner|owner@example.com")
 
     def test_sync_upstream_workflow_structure(self):
         text = WORKFLOW.read_text(encoding="utf-8")

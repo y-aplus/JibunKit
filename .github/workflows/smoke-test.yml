@@ -25,17 +25,29 @@ on:
       appearances:
         description: Comma-separated Simulator appearances (light,dark); ignored when variants is set
         type: string
-        default: "light,dark"
+        default: "light"
       locales:
         description: Comma-separated launch locales (e.g. en,ja); empty uses the Simulator default
         type: string
-        default: "en,ja"
+        default: ""
       variants:
         description: Optional appearance-locale pairs (e.g. light-en,dark-ja) overriding appearances/locales
         type: string
         default: ""
       hang_timeout:
         description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 30)
+        type: string
+        default: ""
+      exclude_features:
+        description: Comma-separated Feature IDs to omit from this Simulator build (e.g. counter,reminder)
+        type: string
+        default: ""
+      changed_only:
+        description: Only open mini apps changed since the latest build-* tag (falls back to all when host foundation changed)
+        type: boolean
+        default: false
+      only_features:
+        description: Optional comma-separated mini app IDs to check in addition to home (or 'home' only)
         type: string
         default: ""
   workflow_call:
@@ -70,6 +82,18 @@ on:
         description: Seconds to wait for main-thread launch readiness before reporting HUNG (default 30)
         type: string
         default: ""
+      exclude_features:
+        description: Comma-separated Feature IDs to omit from this Simulator build (e.g. counter,reminder)
+        type: string
+        default: ""
+      changed_only:
+        description: Only open mini apps changed since the latest build-* tag (falls back to all when host foundation changed)
+        type: boolean
+        default: false
+      only_features:
+        description: Optional comma-separated mini app IDs to check in addition to home (or 'home' only)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -93,6 +117,9 @@ jobs:
       LOCALES: ${{ inputs.locales }}
       VARIANTS: ${{ inputs.variants }}
       HANG_TIMEOUT: ${{ inputs.hang_timeout }}
+      TUIST_EXCLUDED_FEATURES: ${{ inputs.exclude_features }}
+      CHANGED_ONLY: ${{ inputs.changed_only }}
+      ONLY_FEATURES: ${{ inputs.only_features }}
       SCREENSHOT_URL: https://github.com/${{ github.repository }}/releases/download/launch-${{ github.run_id }}
     outputs:
       screenshots: ${{ steps.launch.outputs.screenshots }}
@@ -101,6 +128,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Connect the draft
@@ -161,6 +189,52 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          draft_id=""
+          if [[ -n "$DRAFT" ]]; then
+            draft_id="$(python3 - "$DRAFT" <<'PY'
+          import json, pathlib, sys
+          manifest = pathlib.Path("Modules") / sys.argv[1] / "JibunKitFeature.json"
+          if manifest.is_file():
+              data = json.loads(manifest.read_text(encoding="utf-8"))
+              print((data.get("id") or "").strip())
+          PY
+          )"
+          fi
+          if [[ -n "${TUIST_EXCLUDED_FEATURES:-}" ]]; then
+            normalized_excluded=""
+            IFS=',' read -ra excluded_ids <<< "$TUIST_EXCLUDED_FEATURES"
+            for raw_id in "${excluded_ids[@]}"; do
+              id="${raw_id#"${raw_id%%[![:space:]]*}"}"
+              id="${id%"${id##*[![:space:]]}"}"
+              [[ -z "$id" ]] && continue
+              if [[ ! "$id" =~ ^[a-z][a-z0-9._-]*$ ]]; then
+                echo "Invalid Feature ID in exclude_features: $id" >&2
+                exit 1
+              fi
+              if [[ "$id" == "builder" || ( -n "$draft_id" && "$id" == "$draft_id" ) ]]; then
+                continue
+              fi
+              normalized_excluded="${normalized_excluded:+${normalized_excluded},}$id"
+            done
+            if [[ -n "$normalized_excluded" ]]; then
+              export TUIST_EXCLUDED_FEATURES="$normalized_excluded"
+              echo "Excluded features: $TUIST_EXCLUDED_FEATURES" >> "$GITHUB_STEP_SUMMARY"
+            else
+              unset TUIST_EXCLUDED_FEATURES
+            fi
+          fi
+          only_targets=""
+          skip_note=""
+          if [[ -n "$ONLY_FEATURES" ]]; then
+            only_targets="$ONLY_FEATURES"
+          elif [[ -n "$DRAFT" && -n "$draft_id" ]]; then
+            only_targets="$draft_id"
+            skip_note="Checked draft Modules/$DRAFT ($draft_id) with the mini app list."
+          elif [[ "$CHANGED_ONLY" == "true" ]]; then
+            python3 Tools/smoke-test.py --plan-targets --exclude-features "${TUIST_EXCLUDED_FEATURES:-}" > "$RUNNER_TEMP/target-plan.json"
+            only_targets="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("only",""))' "$RUNNER_TEMP/target-plan.json")"
+            skip_note="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("note",""))' "$RUNNER_TEMP/target-plan.json")"
+          fi
           # シミュレーター起動をプロジェクト生成・ビルドと並列実行し、待機時間を隠蔽する。
           xcrun simctl boot "$SIMULATOR_ID" > /dev/null 2>&1 &
           boot_pid=$!
@@ -212,6 +286,8 @@ jobs:
                 [[ -z "$LOCALES" ]] || smoke_args+=(--locales "$LOCALES")
               fi
               [[ -z "$HANG_TIMEOUT" ]] || smoke_args+=(--hang-timeout "$HANG_TIMEOUT")
+              [[ -z "$only_targets" ]] || smoke_args+=(--only "$only_targets")
+              [[ -z "$skip_note" ]] || smoke_args+=(--skip-note "$skip_note")
               python3 Tools/smoke-test.py "${smoke_args[@]}" > "$RUNNER_TEMP/launch.txt" 2>&1 || status=$?
               if [[ -s "$shots/report.txt" ]]; then cat "$shots/report.txt"; else cat "$RUNNER_TEMP/launch.txt"; fi
             fi

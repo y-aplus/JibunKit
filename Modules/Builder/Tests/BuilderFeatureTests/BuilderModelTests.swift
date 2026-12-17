@@ -293,13 +293,19 @@ final class BuilderModelTests: XCTestCase {
         model.newerBuild = newer
         XCTAssertEqual(model.installableRun?.id, 20)
 
-        // Starting the shortcut promotes newerBuild automatically.
+        // Starting the shortcut promotes newerBuild automatically and uses
+        // `shortcuts://run-shortcut?name=...` without `x-error` so native
+        // Shortcuts/SideStore error dialogs remain visible.
         let t0 = created + 120
         let url = model.beginShortcutInstall(now: t0)
         XCTAssertEqual(storage.state.request?.run?.id, 20)
-        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.host, "x-callback-url")
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "shortcuts")
+        XCTAssertEqual(components.host, "run-shortcut")
+        XCTAssertEqual(components.queryItems, [URLQueryItem(name: "name", value: BuiltIPA.shortcutName)])
+        XCTAssertFalse(components.queryItems?.contains(where: { $0.name == "x-error" }) ?? false)
 
-        // Callback error opens setup sheet with the error message.
+        // Callback error still opens setup sheet with the error message when invoked directly.
         let callback = try XCTUnwrap(URL(string: "jibunkit://mini-app/builder?destination=shortcut-setup&errorMessage=Not%20Found"))
         model.handleIncomingURL(callback)
         XCTAssertTrue(model.showingShortcutSetup)
@@ -324,6 +330,88 @@ final class BuilderModelTests: XCTestCase {
         _ = model.beginShortcutInstall(now: t0 + 30)
         model.handleShortcutOpenResult(accepted: false)
         XCTAssertTrue(model.showingShortcutSetup)
+    }
+
+    @MainActor
+    func testPrepareAndBeginShortcutInstallDownloadsWhenMissingCachesAndAbortsOnFailure() async throws {
+        let older = BuildRun(id: 10, status: "completed", conclusion: "success", created: created)
+        let newer = BuildRun(id: 25, status: "completed", conclusion: "success", created: created + 60)
+        let releaseJSON = """
+        {"assets": [{"name": "JibunKit.ipa", "url": "https://api.github.com/repos/owner/host/releases/assets/25"}]}
+        """
+
+        // 1. Missing IPA downloads in foreground (promoting newerBuild first) and returns shortcuts://run-shortcut.
+        let downloadTransport = StubTransport([
+            ("/releases/tags/build-25", .init(status: 200, body: releaseJSON)),
+            ("/releases/assets/25", .init(status: 302, headers: ["Location": "https://objects.example/25.ipa"])),
+            ("objects.example/25.ipa", .init(status: 200, body: "FRESH_IPA")),
+        ])
+        let (model, storage) = makeModel(
+            state: BuilderState(
+                repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+                request: BuildRequest(requestedAt: created, run: older)
+            ),
+            transport: downloadTransport
+        )
+        model.newerBuild = newer
+
+        let firstURL = await model.prepareAndBeginShortcutInstall(now: created + 120)
+        let unwrappedURL = try XCTUnwrap(firstURL)
+        let components = try XCTUnwrap(URLComponents(url: unwrappedURL, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "shortcuts")
+        XCTAssertEqual(components.host, "run-shortcut")
+        XCTAssertEqual(components.queryItems, [URLQueryItem(name: "name", value: BuiltIPA.shortcutName)])
+        XCTAssertEqual(storage.state.request?.run?.id, 25)
+        let cachedFile = try XCTUnwrap(model.ipaURL)
+        XCTAssertEqual(try String(contentsOf: cachedFile, encoding: .utf8), "FRESH_IPA")
+        XCTAssertFalse(model.isWorking)
+        XCTAssertFalse(model.isError)
+        XCTAssertEqual(downloadTransport.requests.count, 3)
+
+        // 2. When IPA is already on disk, prepareAndBeginShortcutInstall skips re-downloading.
+        let idleTransport = StubTransport([])
+        let (cachedModel, _) = makeModel(
+            state: storage.state,
+            transport: idleTransport
+        )
+        // Even if ipaURL starts nil, existing file on disk is detected without network I/O.
+        cachedModel.ipaURL = nil
+        let secondURL = await cachedModel.prepareAndBeginShortcutInstall(now: created + 180)
+        XCTAssertEqual(secondURL, unwrappedURL)
+        XCTAssertEqual(cachedModel.ipaURL, cachedFile)
+        XCTAssertTrue(idleTransport.requests.isEmpty)
+
+        // 3. Download failure aborts shortcut launch and leaves red error visible in Builder.
+        let failingRun = BuildRun(id: 99, status: "completed", conclusion: "success", created: created + 200)
+        let failingTransport = StubTransport([
+            ("/releases/tags/build-99", .init(status: 404)),
+        ])
+        let (failingModel, _) = makeModel(
+            state: BuilderState(
+                repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+                request: BuildRequest(requestedAt: created + 200, run: failingRun)
+            ),
+            transport: failingTransport,
+            lastShortcutRun: { nil }
+        )
+        let abortedURL = await failingModel.prepareAndBeginShortcutInstall(now: created + 210)
+        XCTAssertNil(abortedURL)
+        XCTAssertTrue(failingModel.isError)
+        XCTAssertNotNil(failingModel.message)
+        XCTAssertNil(failingModel.ipaURL)
+        XCTAssertFalse(failingModel.isWorking)
+        // Scene phase bounce after an aborted attempt must not show shortcut setup.
+        failingModel.handleScenePhaseChange(isActive: false)
+        failingModel.handleScenePhaseChange(isActive: true)
+        XCTAssertFalse(failingModel.showingShortcutSetup)
+
+        // 4. Non-succeeded build returns nil without requesting network.
+        let (noBuildModel, _) = makeModel(
+            state: BuilderState(repository: BuildRepository(owner: "owner", name: "host", branch: "main")),
+            transport: StubTransport([])
+        )
+        let noneURL = await noBuildModel.prepareAndBeginShortcutInstall()
+        XCTAssertNil(noneURL)
     }
 
     @MainActor

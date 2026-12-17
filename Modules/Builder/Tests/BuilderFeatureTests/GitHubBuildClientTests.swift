@@ -309,9 +309,67 @@ final class GitHubBuildClientTests: XCTestCase {
         XCTAssertEqual(FeatureImportOperation.launch(draft: "").workflow, "smoke-test.yml")
         XCTAssertEqual(FeatureImportOperation.launch(draft: "").inputs, [:])
         XCTAssertEqual(FeatureImportOperation.launch(draft: "Notes").inputs, ["draft": "Notes", "ignore_check": "true"])
+        XCTAssertEqual(
+            FeatureImportOperation.launch(draft: "", excludedFeatures: ["reminder", "builder", "counter", "counter"], changedOnly: true).inputs,
+            ["changed_only": "true", "exclude_features": "counter,reminder"]
+        )
+        XCTAssertEqual(
+            FeatureImportOperation.launch(draft: "", excludedFeatures: ["counter"], changedOnly: false).inputs,
+            ["exclude_features": "counter"]
+        )
+        XCTAssertEqual(
+            FeatureImportOperation.launch(draft: "Notes", excludedFeatures: ["counter"], changedOnly: true).inputs,
+            ["draft": "Notes", "ignore_check": "true", "exclude_features": "counter"]
+        )
         XCTAssertTrue(FeatureImportOperation.launch(draft: "").takesScreenshots)
         XCTAssertTrue(FeatureImportOperation.migrate(repository: "r", ref: "", path: "", name: "Notes").takesScreenshots)
         XCTAssertFalse(FeatureImportOperation.connect(name: "Notes").takesScreenshots)
+    }
+
+    func testLegacyLaunchOperationJSONStillDecodesAndNewFieldsRoundTrip() throws {
+        // Legacy BuilderState JSON saved before `excludedFeatures` and `changedOnly` were added.
+        let legacyEmptyLaunch = Data(#"{"launch": {"draft": ""}}"#.utf8)
+        XCTAssertEqual(
+            try JSONDecoder().decode(FeatureImportOperation.self, from: legacyEmptyLaunch),
+            .launch(draft: "", excludedFeatures: [], changedOnly: false)
+        )
+
+        let legacyDraftLaunch = Data(#"{"launch": {"draft": "Notes"}}"#.utf8)
+        XCTAssertEqual(
+            try JSONDecoder().decode(FeatureImportOperation.self, from: legacyDraftLaunch),
+            .launch(draft: "Notes", excludedFeatures: [], changedOnly: false)
+        )
+
+        let legacyStateJSON = #"""
+        {
+          "repository": {"owner": "owner", "name": "host", "branch": "main"},
+          "importRequest": {
+            "operation": {"launch": {"draft": ""}},
+            "requestedAt": 1000000
+          }
+        }
+        """#
+        let decodedState = try JSONDecoder().decode(BuilderState.self, from: Data(legacyStateJSON.utf8))
+        XCTAssertEqual(
+            decodedState.importRequest?.operation,
+            .launch(draft: "", excludedFeatures: [], changedOnly: false)
+        )
+
+        let allCases: [FeatureImportOperation] = [
+            .add(repository: "r", ref: "main", path: "p", name: "n"),
+            .update(name: "n", ref: "v2"),
+            .remove(name: "n"),
+            .inspect(repository: "r", ref: "", path: ""),
+            .migrate(repository: "r", ref: "", path: "App", name: "Notes"),
+            .connect(name: "Notes"),
+            .launch(draft: "", excludedFeatures: ["counter", "reminder"], changedOnly: true),
+            .launch(draft: "Notes", excludedFeatures: ["counter"], changedOnly: false),
+            .syncUpstream(upstream: "y-aplus/JibunKit", ref: "main", verifyMode: "launch"),
+        ]
+        for operation in allCases {
+            let data = try JSONEncoder().encode(operation)
+            XCTAssertEqual(try JSONDecoder().decode(FeatureImportOperation.self, from: data), operation)
+        }
     }
 
     func testSyncUpstreamDispatchesItsWorkflowWithInputsAndReportsMissingWorkflow() async throws {

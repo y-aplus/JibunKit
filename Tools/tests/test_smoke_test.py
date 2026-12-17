@@ -502,6 +502,179 @@ class EndToEndMainTests(unittest.TestCase):
             with self.assertRaises(smoke_test.Failure):
                 smoke_test.main(["--simulator", "SIM-1", "--app", str(app), "--output", str(out), "--wait", "-1"])
 
+    def test_only_filters_targets_and_skip_note_appears_in_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = self._make_fake_app(root)
+            out = root / "out"
+            exit_code, _, _, screenshots, _, _, stderr = self._run_main(
+                ["--simulator", "SIM-1", "--app", str(app), "--output", str(out),
+                 "--only", "notes", "--skip-note", "Checked changed mini apps since build-10 (2 unchanged skipped).",
+                 "--wait", "0", "--hang-timeout", "0.2"],
+                list_output=(
+                    "jibunkit-smoke-capabilities\tready-marker\n"
+                    "jibunkit-mini-app\tcounter\tCounter\n"
+                    "jibunkit-mini-app\tnotes\tNotes\n"
+                    "jibunkit-mini-app\tbuilder\tBuild\n"
+                ),
+                target_behaviors={"home": "ok", "notes": "ok", "counter": "crashed"},
+            )
+            self.assertEqual(exit_code, 0)
+            self.assertIn("2 OK, 0 crashed, 0 hung", stderr)
+            self.assertEqual(screenshots, ["home.jpg", "notes.jpg"])
+            report = (out / "report.txt").read_text(encoding="utf-8")
+            self.assertEqual(report.splitlines()[1], "Checked changed mini apps since build-10 (2 unchanged skipped).")
+
+    def test_only_home_checks_launcher_only_and_unknown_id_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = self._make_fake_app(root)
+            out = root / "out"
+            exit_code, _, _, screenshots, _, _, stderr = self._run_main(
+                ["--simulator", "SIM-1", "--app", str(app), "--output", str(out),
+                 "--only", "home", "--wait", "0", "--hang-timeout", "0.2"],
+                list_output=(
+                    "jibunkit-smoke-capabilities\tready-marker\n"
+                    "jibunkit-mini-app\tcounter\tCounter\n"
+                ),
+                target_behaviors={"home": "ok", "counter": "crashed"},
+            )
+            self.assertEqual(exit_code, 0)
+            self.assertIn("1 OK, 0 crashed, 0 hung", stderr)
+            self.assertEqual(screenshots, ["home.jpg"])
+
+            with self.assertRaises(smoke_test.Failure):
+                self._run_main(
+                    ["--simulator", "SIM-1", "--app", str(app), "--output", str(out),
+                     "--only", "missing", "--wait", "0"],
+                    list_output="jibunkit-smoke-capabilities\tready-marker\njibunkit-mini-app\tcounter\tCounter\n",
+                    target_behaviors={"home": "ok", "counter": "ok"},
+                )
+
+
+class TargetPlannerTests(unittest.TestCase):
+    def _git(self, cwd, *args):
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            text=True,
+            encoding="utf-8",
+            capture_output=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def _write(self, path, content):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def _commit(self, cwd, msg):
+        self._git(cwd, "add", "-A")
+        self._git(cwd, "commit", "-m", msg)
+
+    def _make_repo(self, tmp):
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        self._git(repo, "init", "-b", "main")
+        self._git(repo, "config", "user.name", "Test")
+        self._git(repo, "config", "user.email", "test@example.com")
+        self._write(repo / "Sources/CounterFeature/Counter.swift", "// counter\n")
+        self._write(repo / "Sources/ReminderFeature/Reminder.swift", "// reminder\n")
+        self._write(repo / "Sources/JibunKit/App.swift", "// host\n")
+        self._write(repo / "Modules/Builder/JibunKitFeature.json", '{"id": "builder"}\n')
+        self._write(repo / "Modules/Notes/JibunKitFeature.json", '{"id": "notes"}\n')
+        self._write(repo / "Modules/Notes/Notes.swift", "// v1\n")
+        self._write(repo / "Modules/DraftApp/JibunKitFeature.json", '{"id": "draftapp", "draft": true}\n')
+        self._write(repo / "Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift", "// gen\n")
+        self._write(repo / "Tuist/ProjectDescriptionHelpers/ModuleFeature.swift", "// helper\n")
+        self._write(repo / "README.md", "# Host\n")
+        self._commit(repo, "Initial commit")
+        return repo
+
+    def test_no_baseline_returns_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_repo(tmp)
+            plan = smoke_test.select_changed_targets(repo)
+            self.assertEqual(plan["mode"], "all")
+            self.assertIsNone(plan["targets"])
+            self.assertEqual(plan["only"], "")
+
+    def test_changed_module_subset_skips_unchanged_and_ignores_module_features_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_repo(tmp)
+            self._git(repo, "tag", "build-100")
+
+            self._write(repo / "Modules/Notes/Notes.swift", "// v2\n")
+            self._write(repo / "Tuist/ProjectDescriptionHelpers/ModuleFeatures.swift", "// regenerated\n")
+            self._commit(repo, "Update Notes")
+
+            plan = smoke_test.select_changed_targets(repo)
+            self.assertEqual(plan["mode"], "subset")
+            self.assertEqual(plan["baseline"], "build-100")
+            self.assertEqual(plan["targets"], ["home", "notes"])
+            self.assertEqual(plan["only"], "notes")
+            self.assertEqual(plan["skipped_count"], 3)  # counter, reminder, builder
+            self.assertEqual(plan["note"], "Checked changed mini apps since build-100 (3 unchanged skipped).")
+
+            # Excluding counter reduces skipped count by 1; excluding notes leaves home_only.
+            plan_excl = smoke_test.select_changed_targets(repo, excluded_ids=["counter"])
+            self.assertEqual(plan_excl["skipped_count"], 2)
+
+            plan_excl_notes = smoke_test.select_changed_targets(repo, excluded_ids=["notes"])
+            self.assertEqual(plan_excl_notes["mode"], "home_only")
+            self.assertEqual(plan_excl_notes["only"], "home")
+
+    def test_docs_and_draft_changes_select_home_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_repo(tmp)
+            self._git(repo, "tag", "build-200")
+
+            self._write(repo / "README.md", "# Updated\n")
+            self._write(repo / "Modules/DraftApp/Draft.swift", "// draft\n")
+            self._commit(repo, "Update docs and draft")
+
+            plan = smoke_test.select_changed_targets(repo)
+            self.assertEqual(plan["mode"], "home_only")
+            self.assertEqual(plan["targets"], ["home"])
+            self.assertEqual(plan["only"], "home")
+            self.assertIn("build-200", plan["note"])
+
+            # Verify --plan-targets CLI prints the same JSON.
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = smoke_test.main(["--plan-targets", "--repo-root", str(repo)])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue()), plan)
+
+    def test_shared_host_changes_fall_back_to_all(self):
+        for rel_path in (
+            "Sources/JibunKit/App.swift",
+            "Project.swift",
+            "Package.swift",
+            "Tuist/ProjectDescriptionHelpers/ModuleFeature.swift",
+        ):
+            with self.subTest(path=rel_path), tempfile.TemporaryDirectory() as tmp:
+                repo = self._make_repo(tmp)
+                self._git(repo, "tag", "build-300")
+                self._write(repo / rel_path, "// changed\n")
+                self._commit(repo, f"Change {rel_path}")
+                plan = smoke_test.select_changed_targets(repo)
+                self.assertEqual(plan["mode"], "all")
+                self.assertEqual(plan["only"], "")
+                self.assertIn("build-300", plan["note"])
+
+    def test_workflow_defaults_and_filtering_inputs(self):
+        workflow = (ROOT / ".github/workflows/smoke-test.yml").read_text(encoding="utf-8")
+        self.assertIn('default: "light"', workflow)
+        self.assertNotIn('default: "light,dark"', workflow)
+        self.assertNotIn('default: "en,ja"', workflow)
+        self.assertIn("fetch-depth: 0", workflow)
+        self.assertIn("exclude_features:", workflow)
+        self.assertIn("changed_only:", workflow)
+        self.assertIn("only_features:", workflow)
+        self.assertIn("TUIST_EXCLUDED_FEATURES:", workflow)
+        self.assertIn("--plan-targets", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

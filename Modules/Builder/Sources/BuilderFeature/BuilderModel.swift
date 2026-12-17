@@ -385,8 +385,12 @@ final class BuilderModel {
                 show(BuilderText.localized("Requested (~1 min)."), isError: false)
             case .migrate, .connect:
                 show(BuilderText.localized("Requested (~10 min)."), isError: false)
-            case .launch:
-                show(BuilderText.localized("Requested (~15 min)."), isError: false)
+            case let .launch(draft, _, changedOnly):
+                if !draft.isEmpty || changedOnly {
+                    show(BuilderText.localized("Requested (~5 min)."), isError: false)
+                } else {
+                    show(BuilderText.localized("Requested (~10 min)."), isError: false)
+                }
             case let .syncUpstream(_, _, verifyMode):
                 switch verifyMode {
                 case "fast":
@@ -493,14 +497,34 @@ final class BuilderModel {
         }
     }
 
+    /// Downloads the installable build's IPA in the foreground when not already
+    /// cached on disk, then records the shortcut attempt and returns the
+    /// Shortcuts URL to open. Returns `nil` when no succeeded build is ready or
+    /// when downloading fails, leaving the error visible in Builder.
+    func prepareAndBeginShortcutInstall(now: Date? = nil) async -> URL? {
+        if canUseNewerBuild { useNewerBuild() }
+        guard case .finished(let run) = progress, run.succeeded else { return nil }
+        let file = ipaFile(for: run)
+        if FileManager.default.fileExists(atPath: file.path) {
+            ipaURL = file
+        } else {
+            await downloadIPA()
+        }
+        guard ipaURL == file, FileManager.default.fileExists(atPath: file.path) else {
+            return nil
+        }
+        return beginShortcutInstall(now: now ?? Date())
+    }
+
     /// Selects a newer build if present, records the launch attempt and returns
-    /// the Shortcuts `x-callback-url` to run.
+    /// the Shortcuts URL to run without `x-error`, so Shortcuts displays native
+    /// error dialogs (such as SideStore VPN errors) instead of redirecting away.
     func beginShortcutInstall(now: Date = Date()) -> URL {
         if canUseNewerBuild { useNewerBuild() }
         pendingShortcutAttemptAt = now
         leftAppForShortcut = false
         shortcutSetupError = nil
-        return BuiltIPA.shortcutURL(named: BuiltIPA.shortcutName, errorURL: BuiltIPA.shortcutErrorCallbackURL)
+        return BuiltIPA.shortcutURL(named: BuiltIPA.shortcutName)
     }
 
     func handleShortcutOpenResult(accepted: Bool) {

@@ -318,6 +318,108 @@ class InspectDirectoryTests(unittest.TestCase):
         self.assertEqual(places(inspection, MODULE.MECHANICAL, '[app-entry]'), ['Demo.swiftpm/MyApp.swift:1'])
         self.assertEqual(inspection.verdict(), 'can be moved with mechanical changes only')
 
+    def testDetectsSwiftDataAndCoreDataStorePlacement(self):
+        sd = self.base / 'sd'
+        write(sd, 'App/DemoApp.swift', 'import SwiftUI\nimport SwiftData\n@Model final class Note { var text = "" }\n'
+              '@main struct DemoApp: App {\n    var body: some Scene {\n        WindowGroup { Text("Hi") }\n'
+              '            .modelContainer(for: [Note.self])\n    }\n}\n'
+              'let custom = ModelConfiguration("Custom")\n')
+        inspection = MODULE.inspect_directory(sd)
+        self.assertEqual(places(inspection, MODULE.MECHANICAL, '[swiftdata-app-container]'), ['App/DemoApp.swift:7'])
+        self.assertEqual(places(inspection, MODULE.MANUAL, '[swiftdata-default-store]'), ['App/DemoApp.swift:7'])
+        self.assertEqual(places(inspection, MODULE.MANUAL, '[swiftdata-model-configuration]'), ['App/DemoApp.swift:10'])
+        self.assertIsNone(places(inspection, MODULE.MANUAL, '[swiftdata-store-placement]'))
+
+        sd_indirect = self.base / 'sd_indirect'
+        write(sd_indirect, 'App/Store.swift', 'import SwiftData\n@Model final class Note {}\n')
+        indirect_inspection = MODULE.inspect_directory(sd_indirect)
+        self.assertEqual(places(indirect_inspection, MODULE.MANUAL, '[swiftdata-store-placement]'),
+                         ['App/Store.swift:1'])
+
+        cd = self.base / 'cd'
+        write(cd, 'App/Notes.xcdatamodeld/Notes.xcdatamodel/contents', '<model/>')
+        write(cd, 'App/Persistence.swift', 'import CoreData\nlet c = NSPersistentContainer(name: "Notes")\n'
+              'let desc = NSPersistentStoreDescription()\n')
+        cd_inspection = MODULE.inspect_directory(cd)
+        self.assertEqual(places(cd_inspection, MODULE.MECHANICAL, 'Core Data model bundle'), ['App/Notes.xcdatamodeld'])
+        self.assertEqual(places(cd_inspection, MODULE.MANUAL, '[core-data-model]'), ['App/Persistence.swift:2'])
+        self.assertEqual(places(cd_inspection, MODULE.MANUAL, '[core-data-store-description]'),
+                         ['App/Persistence.swift:3'])
+
+    def testDistinguishesWidgetKitExtensionsFromUnsupportedExtensions(self):
+        inspection = self.app()
+        # WidgetKit extension is migratable (MECHANICAL + MANUAL), never UNSUPPORTED.
+        self.assertIsNone(places(inspection, MODULE.UNSUPPORTED, 'Widget'))
+        self.assertEqual(places(inspection, MODULE.MECHANICAL, 'WidgetKit extension target'),
+                         ['Demo.xcodeproj DemoWidgets'])
+        self.assertEqual(places(inspection, MODULE.MANUAL, 'Widget extension (com.apple.widgetkit-extension)'),
+                         ['Demo.xcodeproj DemoWidgets'])
+        # Arbitrary non-widget .appex targets remain UNSUPPORTED.
+        self.assertEqual(places(inspection, MODULE.UNSUPPORTED, 'Custom keyboard extension (com.apple.keyboard-service)'),
+                         ['Demo.xcodeproj Keys'])
+
+    def testDetectsAppIntentsAndAppShortcutsProviders(self):
+        simple = self.base / 'simple_intents'
+        write(simple, 'App/Intents.swift', '''import AppIntents
+
+struct AddNoteIntent: AppIntent {
+    static var title: LocalizedStringResource = "Add Note"
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct NoteEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Note"
+    static var defaultQuery = NoteQuery()
+    var id: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\\(id)") }
+}
+
+struct NoteShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: AddNoteIntent(),
+            phrases: ["Add note in \\(.applicationName)"],
+            shortTitle: "Add Note",
+            systemImageName: "plus"
+        )
+    }
+}
+''')
+        inspection = MODULE.inspect_directory(simple)
+        self.assertEqual(places(inspection, MODULE.MECHANICAL, '[app-intents-package]'),
+                         ['App/Intents.swift:3', 'App/Intents.swift:8'])
+        self.assertEqual(places(inspection, MODULE.MANUAL, '[app-intents-identifiers]'),
+                         ['App/Intents.swift:3', 'App/Intents.swift:8'])
+        self.assertEqual(places(inspection, MODULE.MECHANICAL, '[app-shortcuts-provider]'),
+                         ['App/Intents.swift:15'])
+
+        complex_dir = self.base / 'complex_intents'
+        write(complex_dir, 'App/ComplexIntents.swift', '''import AppIntents
+
+public struct ExistingPackage: AppIntentsPackage {}
+
+struct DynamicIntent: AppIntent {
+    static let persistentIdentifier = "com.example.dynamic"
+    static var title: LocalizedStringResource = "Run"
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct ComplexShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        if Bool.random() {
+            return [AppShortcut(intent: DynamicIntent(), phrases: ["Run \\(.applicationName)"],
+                                shortTitle: "Run", systemImageName: "play")]
+        }
+        return []
+    }
+}
+''')
+        complex_inspection = MODULE.inspect_directory(complex_dir)
+        self.assertIsNone(places(complex_inspection, MODULE.MECHANICAL, '[app-intents-package]'))
+        self.assertIsNone(places(complex_inspection, MODULE.MECHANICAL, '[app-shortcuts-provider]'))
+        self.assertEqual(places(complex_inspection, MODULE.MANUAL, '[app-shortcuts-provider]'),
+                         ['App/ComplexIntents.swift:11'])
+
 
 def git(cwd, *arguments):
     result = subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com',

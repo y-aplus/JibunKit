@@ -850,18 +850,43 @@ MOVE_CHECKS = [
     ("scene-delegate", r"\bUIWindowSceneDelegate\b", None, MANUAL,
      "Scene delegate: JibunKit owns the windows and scenes.", "docs/guides/window-scene-ownership.md"),
     ("core-data-model", r"\bNSPersistent(?:CloudKit)?Container\((?=\s*name:)", r"\bmanagedObjectModel:", MANUAL,
-     "Core Data looks for the model in JibunKit's bundle and stores in an app-wide place: load the model from "
-     "Bundle.module and put the store in the Feature's files.", "docs/guides/database-files.md"),
+     "Core Data's default container looks for the model in JibunKit's bundle and stores in the host app's shared "
+     "Application Support directory, risking file collisions between Features and bypassing per-Feature data removal "
+     "and backup. `migrate` preserves `.xcdatamodeld` resources, generates a `MiniAppFiles`-backed store helper, and "
+     "rewrites simple `NSPersistentContainer(name:)` calls; wire custom `NSPersistentStoreDescription` or CloudKit "
+     "setups manually.", "docs/guides/database-files.md"),
+    ("core-data-store-description", r"\bNSPersistentStoreDescription\(", r"\burl:", MANUAL,
+     "Custom Core Data `NSPersistentStoreDescription` without a Feature-owned `url:` stores in the shared "
+     "Application Support directory and needs manual `MiniAppFiles` wiring.", "docs/guides/database-files.md"),
     ("swiftdata-default-store", r"\.modelContainer\((?=\s*for:)|\bModelContainer\((?=\s*for:)",
      r"\bconfigurations?:|\binMemory:\s*true", MANUAL,
-     "SwiftData's default store is one file for the whole app: give it the Feature's own file with "
-     "ModelConfiguration(url:).", "docs/guides/database-files.md"),
+     "SwiftData's default store lives in the host app's shared Application Support directory, risking file collisions "
+     "between Features and bypassing per-Feature data removal and backup. `migrate` rewrites an unambiguous "
+     "`.modelContainer(for:)` on the `@main` App to use a Feature-owned `ModelConfiguration(url:)` via `MiniAppFiles`; "
+     "wire other `ModelContainer(for:)` calls and backup/removal manually.", "docs/guides/database-files.md"),
+    ("swiftdata-model-configuration", r"\bModelConfiguration\(", r"\burl:|\bisStoredInMemoryOnly:\s*true", MANUAL,
+     "Custom SwiftData `ModelConfiguration` without a Feature-owned `url:` stores in the shared Application Support "
+     "directory and is not rewritten mechanically by `migrate`: pass a URL from `MiniAppFiles`.",
+     "docs/guides/database-files.md"),
 ]
 # Only when the repository has Localizable strings: Text("key") looks the key up.
 LOCALIZED_TEXT = ("localized-text", r'\bText\((?=\s*")', r"\bbundle:", MECHANICAL,
                   "Text(\"...\") looks its key up in JibunKit's bundle: add `bundle: .module`.",
                   "docs/mini-apps.md#6-validate-the-integration")
 APP_ENTRY = re.compile(r"@main\s+(?:(?:public|final)\s+)*(?:struct|class|enum)\s+\w+\s*:\s*([\w.]+)")
+APP_INTENT_DECL = re.compile(
+    r"\b(?:struct|class|enum|actor)\s+([A-Za-z_]\w*)\s*:\s*([^{]*\b(?:AppIntent|WidgetConfigurationIntent|"
+    r"ControlConfigurationIntent|AppEntity|OpenIntent|AudioPlaybackIntent|ForegroundContinuableIntent|"
+    r"EntityQuery|EntityStringQuery|EntityPropertyQuery|EnumerableEntityQuery|AppEnum)\b[^{]*)\{"
+)
+APP_SHORTCUTS_PROVIDER_DECL = re.compile(
+    r"(?:(?:public|internal|private|fileprivate|final)\s+)*(?:struct|class|enum)\s+([A-Za-z_]\w*)\s*:\s*"
+    r"[^{]*\bAppShortcutsProvider\b[^{]*\{"
+)
+WIDGET_TYPE_DECL = re.compile(
+    r"(?m)^([ \t]*)(?:(@main)\s+)?((?:(?:public|internal|private|fileprivate|final)\s+)*)struct\s+([A-Za-z_]\w*)\s*:\s*"
+    r"([^{]*\b(?:WidgetBundle|ControlWidget|Widget)\b[^{]*)\{"
+)
 
 PRODUCT_TYPES = {
     "com.apple.product-type.application.watchapp": "Apple Watch app",
@@ -882,8 +907,10 @@ IGNORED_TYPES = {"com.apple.product-type.bundle.unit-test", "com.apple.product-t
 # Extensions whose job JibunKit's own extensions do for every Feature.
 HOST_EXTENSIONS = {
     "com.apple.widgetkit-extension": (
-        "Widget extension (widgets, Live Activities, controls): JibunKit has one widget extension; declare the "
-        "widgets under `widget` in JibunKitFeature.json.", "docs/guides/package-static-widgets.md"),
+        "Widget extension (com.apple.widgetkit-extension): migratable into a separate `<Name>Widgets` package product "
+        "wired under `widget` in JibunKitFeature.json; review App Group defaults (`MiniAppStorage.sharedDefaults()` / "
+        "`MiniAppManagement.savedStatus`) and shared model types.",
+        "docs/guides/package-static-widgets.md and docs/guides/interactive-widgets.md"),
     "com.apple.share-services": (
         "Share extension: JibunKit's share extension saves shared items and hands them to the chosen Feature.",
         "docs/guides/feature-incoming.md"),
@@ -1276,6 +1303,13 @@ def ios_platforms(platforms):
     return bool(platforms & {"iphoneos", "iphonesimulator", "auto"})
 
 
+def extension_point(plist):
+    extension = plist.get("NSExtension") or plist.get("EXAppExtensionAttributes") or {}
+    if not isinstance(extension, dict):
+        return None
+    return extension.get("NSExtensionPointIdentifier") or extension.get("EXExtensionPointIdentifier")
+
+
 def inspect_xcode_project(base, project, inspection):
     """Read one .xcodeproj. Returns True when it has an iOS app target."""
     try:
@@ -1314,10 +1348,15 @@ def inspect_xcode_project(base, project, inspection):
                 inspection.add(MANUAL, "An Objective-C bridging header: packages have none; put the Objective-C code "
                                "in its own package target and import it.", where)
         elif kind in EXTENSION_TYPES:
-            extension = plist.get("NSExtension") or plist.get("EXAppExtensionAttributes") or {}
-            point = extension.get("NSExtensionPointIdentifier") or extension.get("EXExtensionPointIdentifier") \
-                if isinstance(extension, dict) else None
-            if point in HOST_EXTENSIONS:
+            point = extension_point(plist)
+            if point == "com.apple.widgetkit-extension":
+                message, guide = HOST_EXTENSIONS[point]
+                inspection.add(MECHANICAL, "WidgetKit extension target: `migrate` copies its sources into `Widgets/`, "
+                               "adds a separate `<Name>Widgets` library product in Package.swift, strips `@main`, "
+                               "makes widget types `public`, and wires `widget` in JibunKitFeature.json. See "
+                               "docs/guides/package-static-widgets.md", where)
+                inspection.add(MANUAL, f"{message} See {guide}", where)
+            elif point in HOST_EXTENSIONS:
                 message, guide = HOST_EXTENSIONS[point]
                 inspection.add(MANUAL, f"{message} See {guide}", where)
             elif point:
@@ -1436,6 +1475,202 @@ def app_code(name):
                    for part in parts[:-1])
 
 
+def parse_model_container_modifier(modifier_text):
+    """Return a SwiftData `Schema(...)` expression if `modifier_text` is an unambiguous
+    disk-backed `.modelContainer(for: ...)` modifier, else None."""
+    masked = mask_code(modifier_text)
+    match = re.match(r"\s*\.\s*modelContainer\s*\(", masked)
+    if not match:
+        return None
+    opening = match.end() - 1
+    closing = closing_bracket(masked, opening)
+    if closing < 0 or masked[closing + 1:].strip():
+        return None
+    spans = argument_spans(masked, opening + 1, closing)
+    if not spans:
+        return None
+    for_expr = None
+    for index, (start, end) in enumerate(spans):
+        part_masked = masked[start:end].strip()
+        part_raw = modifier_text[start:end].strip()
+        label_match = re.match(r"^(\w+)\s*:\s*", part_masked)
+        if not label_match:
+            return None
+        label = label_match.group(1)
+        value_raw = part_raw[label_match.end():].strip()
+        value_masked = part_masked[label_match.end():].strip()
+        if label == "for" and index == 0:
+            for_expr = value_raw
+        elif label == "inMemory":
+            if value_masked != "false":
+                return None
+        else:
+            return None
+    if not for_expr:
+        return None
+    if for_expr.startswith("[") and for_expr.endswith("]"):
+        return f"Schema({for_expr})"
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*\.self", for_expr):
+        return f"Schema([{for_expr}])"
+    return None
+
+
+def find_app_model_container_line(text):
+    """Return the 1-based line number of an unambiguous `.modelContainer(for:)` attached
+    to an `@main` SwiftUI App's WindowGroup, or None."""
+    masked = mask_code(text)
+    entry = re.search(r"@main\s+((?:(?:public|final|internal)\s+)*)struct\s+(\w+)\s*:\s*([^{]*)\{", masked)
+    if not entry or not {"App", "SwiftUI.App"} & {part.strip() for part in entry.group(3).split(",")}:
+        return None
+    opening = entry.end() - 1
+    closing = closing_bracket(masked, opening)
+    body = re.compile(r"\bvar\s+body\s*:\s*some\s+(?:SwiftUI\.)?Scene\s*\{").search(masked, opening, closing)
+    if closing < 0 or not body:
+        return None
+    body_close = closing_bracket(masked, body.end() - 1)
+    group = re.compile(r"\s*WindowGroup\b\s*").match(masked, body.end())
+    if not group:
+        return None
+    position = group.end()
+    if masked[position:position + 1] == "(":
+        position = re.compile(r"\s*").match(masked, closing_bracket(masked, position) + 1).end()
+    if masked[position:position + 1] != "{":
+        return None
+    cursor = closing_bracket(masked, position) + 1
+    modifier = re.compile(r"\s*\.\s*([A-Za-z_]\w*)")
+    while cursor < body_close:
+        condition = re.compile(r"\s*#if\b").match(masked, cursor, body_close)
+        if condition:
+            depth, end = 0, condition.end()
+            for directive in re.compile(r"#(if|endif)\b").finditer(masked, condition.end() - 3, body_close):
+                depth += 1 if directive.group(1) == "if" else -1
+                if depth == 0:
+                    end = directive.end()
+                    break
+            if depth:
+                break
+            cursor = end
+            continue
+        found = modifier.match(masked, cursor, body_close)
+        if not found:
+            break
+        end = found.end()
+        for bracket in ("(", "{"):
+            following = re.compile(r"\s*\%s" % bracket).match(masked, end, body_close)
+            if following:
+                end = closing_bracket(masked, following.end() - 1) + 1
+        if found.group(1) == "modelContainer" and parse_model_container_modifier(text[found.start():end]):
+            return masked.count("\n", 0, found.start(1)) + 1
+        cursor = end
+    return None
+
+
+def dedent_block(text):
+    lines = text.strip("\n").splitlines()
+    indents = [len(line) - len(line.lstrip(" \t")) for line in lines if line.strip()]
+    margin = min(indents) if indents else 0
+    return "\n".join(line[margin:] if len(line) >= margin else line for line in lines)
+
+
+def parse_shortcuts_provider(text, masked, open_brace, close_brace):
+    """Extract straightforward `AppShortcut(...)` expressions from an AppShortcutsProvider body.
+    Returns (expressions, extra_notes) when unambiguous, or (None, reason) when complex."""
+    inner_masked = masked[open_brace + 1:close_brace]
+    prop = re.search(
+        r"\b(?:(?:public|internal|nonisolated)\s+)*static\s+var\s+appShortcuts\s*:\s*\[\s*(?:AppIntents\.)?AppShortcut\s*\]\s*\{",
+        inner_masked,
+    )
+    if not prop:
+        return None, "the provider has no `static var appShortcuts: [AppShortcut]` property"
+    prop_open = open_brace + 1 + prop.end() - 1
+    prop_close = closing_bracket(masked, prop_open)
+    if prop_close < 0 or prop_close > close_brace:
+        return None, "unbalanced braces in `appShortcuts`"
+    # Check other members of the provider: helper functions/properties make extraction unsafe.
+    outside = inner_masked[:prop.start()] + inner_masked[prop_close - (open_brace + 1) + 1:]
+    extra_notes = []
+    if re.search(r"\bshortcutTileColor\b", outside):
+        extra_notes.append("`shortcutTileColor` is owned by the host app's single AppShortcutsProvider")
+        outside = re.sub(r"(?m)^[^\n]*\bshortcutTileColor\b[^\n]*$", "", outside)
+    if re.search(r"\b(func|var|let|struct|enum|class)\b", outside):
+        return None, "the provider defines helper members alongside `appShortcuts`"
+    body_start, body_end = prop_open + 1, prop_close
+    body_masked = masked[body_start:body_end]
+    if re.search(r"\b(if|for|while|switch|guard)\b", body_masked):
+        return None, "`appShortcuts` uses control flow"
+    trimmed_start = body_start + len(body_masked) - len(body_masked.lstrip())
+    trimmed_end = body_end - (len(body_masked) - len(body_masked.rstrip()))
+    slice_masked = masked[trimmed_start:trimmed_end]
+    if not slice_masked:
+        return None, "`appShortcuts` is empty"
+    expressions = []
+    return_match = re.match(r"(?:return\s+)?\[", slice_masked)
+    if return_match:
+        array_open = trimmed_start + return_match.end() - 1
+        array_close = closing_bracket(masked, array_open)
+        if array_close < 0 or masked[array_close + 1:trimmed_end].strip():
+            return None, "`appShortcuts` has unexpected code around the array literal"
+        for start, end in argument_spans(masked, array_open + 1, array_close):
+            item_masked = masked[start:end].strip()
+            item_raw = text[start:end].strip()
+            call = re.match(r"^(?:AppIntents\.)?AppShortcut\s*\(", item_masked)
+            if not call:
+                return None, "an entry in `appShortcuts` is not a direct `AppShortcut(...)` expression"
+            call_close = closing_bracket(item_masked, call.end() - 1)
+            if call_close < 0 or item_masked[call_close + 1:].strip():
+                return None, "an entry in `appShortcuts` has trailing expressions"
+            expressions.append(dedent_block(item_raw))
+    else:
+        cursor = trimmed_start
+        while cursor < trimmed_end:
+            ws = re.match(r"\s*", masked[cursor:trimmed_end])
+            cursor += ws.end()
+            if cursor >= trimmed_end:
+                break
+            call = re.match(r"(?:AppIntents\.)?AppShortcut\s*\(", masked[cursor:trimmed_end])
+            if not call:
+                return None, "`appShortcuts` contains expressions other than direct `AppShortcut(...)` calls"
+            call_open = cursor + call.end() - 1
+            call_close = closing_bracket(masked, call_open)
+            if call_close < 0 or call_close >= trimmed_end:
+                return None, "unbalanced `AppShortcut(...)` call"
+            expressions.append(dedent_block(text[cursor:call_close + 1]))
+            cursor = call_close + 1
+    if not expressions:
+        return None, "no `AppShortcut(...)` expressions were found"
+    return expressions, extra_notes
+
+
+def find_app_intents_info(text):
+    """Inspect a Swift file for App Intents types, AppIntentsPackage, and AppShortcutsProvider."""
+    masked = mask_code(text)
+    imports = bool(re.search(r"(?m)^\s*import\s+AppIntents\b", masked))
+    intents = []
+    for match in APP_INTENT_DECL.finditer(masked):
+        line = masked.count("\n", 0, match.start()) + 1
+        intents.append((match.group(1), line))
+    packages = []
+    for match in re.finditer(r"\b(?:struct|class|enum)\s+([A-Za-z_]\w*)\s*:\s*[^{]*\bAppIntentsPackage\b", masked):
+        line = masked.count("\n", 0, match.start()) + 1
+        packages.append((match.group(1), line))
+    providers = []
+    for match in APP_SHORTCUTS_PROVIDER_DECL.finditer(masked):
+        open_brace = match.end() - 1
+        close_brace = closing_bracket(masked, open_brace)
+        if close_brace < 0:
+            continue
+        line = masked.count("\n", 0, match.start()) + 1
+        expressions, detail = parse_shortcuts_provider(text, masked, open_brace, close_brace)
+        providers.append((match.group(1), line, match.start(), close_brace + 1, expressions, detail))
+    return {
+        "imports": imports,
+        "intents": intents,
+        "packages": packages,
+        "providers": providers,
+        "has_persistent_identifier": bool(re.search(r"\bpersistentIdentifier\b", masked)),
+    }
+
+
 def inspect_code(base, names, inspection):
     files = [base / name for name in names if name.endswith(".swift") and app_code(name)
              and not MANIFEST_FILE.fullmatch(name.rsplit("/", 1)[-1]) and (base / name).is_file()]
@@ -1447,16 +1682,72 @@ def inspect_code(base, names, inspection):
         rules = rules + [LOCALIZED_TEXT]
     compiled = [(rule, re.compile(pattern), exempt and re.compile(exempt), section, message, guide)
                 for rule, pattern, exempt, section, message, guide in rules]
+    has_miniapp_files = False
+    has_swiftdata_url_config = False
+    has_swiftdata_specific = False
+    has_coredata_specific = False
+    swiftdata_places = []
+    coredata_places = []
+    app_intent_places = []
+    has_intents_package = False
+    missing_persistent_id_places = []
     for file in files:
         text = file.read_text(encoding="utf-8", errors="replace")
         relative = file.relative_to(base).as_posix()
         code = "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+        masked = mask_code(text)
+        if re.search(r"\bMiniAppFiles\b", masked):
+            has_miniapp_files = True
+        for cfg_match in re.finditer(r"\bModelConfiguration\(", masked):
+            if re.search(r"\burl:", call_arguments(masked, cfg_match.end())):
+                has_swiftdata_url_config = True
+                break
         for rule, pattern, exempt, section, message, guide in compiled:
             for match in pattern.finditer(code):
                 if exempt and exempt.search(call_arguments(code, match.end())):
                     continue
+                if rule in ("swiftdata-default-store", "swiftdata-model-configuration"):
+                    has_swiftdata_specific = True
+                elif rule in ("core-data-model", "core-data-store-description"):
+                    has_coredata_specific = True
                 inspection.add(section, f"[{rule}] {message} See {guide}",
                                f"{relative}:{code.count(chr(10), 0, match.start()) + 1}")
+        swiftdata_app_line = find_app_model_container_line(text)
+        if swiftdata_app_line:
+            inspection.add(MECHANICAL, "[swiftdata-app-container] SwiftData `.modelContainer(for:)` on the `@main` "
+                           "App: `migrate` rewrites the root view to take a `storeDirectory: URL?` backed by "
+                           "`MiniAppFiles` in Integration. See docs/guides/database-files.md",
+                           f"{relative}:{swiftdata_app_line}")
+        sd_match = re.search(r"(?m)^\s*import\s+SwiftData\b|@Model\b|\.modelContainer\(", masked)
+        if sd_match:
+            swiftdata_places.append(f"{relative}:{masked.count(chr(10), 0, sd_match.start()) + 1}")
+        cd_match = re.search(r"(?m)^\s*import\s+CoreData\b|\bNSPersistent(?:CloudKit)?Container\b", masked)
+        if cd_match:
+            coredata_places.append(f"{relative}:{masked.count(chr(10), 0, cd_match.start()) + 1}")
+        intents_info = find_app_intents_info(text)
+        if intents_info["packages"]:
+            has_intents_package = True
+        for _, line in intents_info["intents"]:
+            where = f"{relative}:{line}"
+            app_intent_places.append(where)
+            if not intents_info["has_persistent_identifier"]:
+                missing_persistent_id_places.append(where)
+        if intents_info["imports"] and not intents_info["intents"] and not intents_info["packages"] and not intents_info["providers"]:
+            imp_match = re.search(r"(?m)^\s*import\s+AppIntents\b", masked)
+            if imp_match:
+                app_intent_places.append(f"{relative}:{masked.count(chr(10), 0, imp_match.start()) + 1}")
+        for _, line, _, _, expressions, detail in intents_info["providers"]:
+            where = f"{relative}:{line}"
+            if expressions:
+                inspection.add(MECHANICAL, "[app-shortcuts-provider] `AppShortcutsProvider`: an app can have only one "
+                               "provider; `migrate` extracts its `AppShortcut(...)` expressions into "
+                               "`Integration/AppShortcuts.swift.fragment` and declares `appShortcuts` in "
+                               "JibunKitFeature.json. See docs/guides/feature-app-shortcuts.md", where)
+            else:
+                inspection.add(MANUAL, f"[app-shortcuts-provider] `AppShortcutsProvider` ({detail}): move its "
+                               "`AppShortcut(...)` expressions into `Integration/AppShortcuts.swift.fragment` and "
+                               "declare `appShortcuts` in JibunKitFeature.json. See docs/guides/feature-app-shortcuts.md",
+                               where)
         for entry in APP_ENTRY.finditer(code):
             where = f"{relative}:{code.count(chr(10), 0, entry.start()) + 1}"
             # Other @main types are widget bundles, plugins or tools; an app
@@ -1465,6 +1756,29 @@ def inspect_code(base, names, inspection):
                 inspection.add(MECHANICAL, "[app-entry] The App with @main: JibunKit owns the app entry; show its "
                                "root view from a MiniAppDefinition instead. See docs/mini-apps.md#3-write-the-integration",
                                where)
+    if swiftdata_places and not has_swiftdata_specific and not (has_miniapp_files and has_swiftdata_url_config):
+        for where in swiftdata_places:
+            inspection.add(MANUAL, "[swiftdata-store-placement] SwiftData is used: verify the store URL is placed "
+                           "under `MiniAppFiles` (`ModelConfiguration(url:)`) rather than the host app's shared "
+                           "Application Support directory so Features cannot collide or bypass per-Feature removal "
+                           "and backup. See docs/guides/database-files.md", where)
+    if coredata_places and not has_coredata_specific and not has_miniapp_files:
+        for where in coredata_places:
+            inspection.add(MANUAL, "[core-data-store-placement] Core Data is used: verify the model loads from "
+                           "`Bundle.module` and every persistent store URL lives under `MiniAppFiles` rather than the "
+                           "host app's shared Application Support directory. See docs/guides/database-files.md", where)
+    if app_intent_places and not has_intents_package:
+        for where in app_intent_places:
+            inspection.add(MECHANICAL, "[app-intents-package] App Intents / App Entities without an "
+                           "`AppIntentsPackage`: Swift packages need a public `AppIntentsPackage` and host "
+                           "`includedPackages` wiring so Xcode extracts metadata (`migrate` generates both). See "
+                           "docs/guides/package-app-intents.md", where)
+    if missing_persistent_id_places:
+        for where in missing_persistent_id_places:
+            inspection.add(MANUAL, "[app-intents-identifiers] App Intents / App Entities: give OS-visible intents, "
+                           "entities, and queries stable feature-owned `persistentIdentifier` values and route "
+                           "storage mutations through `MiniAppRestoreCoordinator.withStoreAccess`. See "
+                           "docs/guides/package-app-intents.md", where)
     return len(files)
 
 
@@ -1537,6 +1851,18 @@ def inspect_directory(base, names=None):
         elif name.rsplit("/", 1)[-1] in ("InfoPlist.strings", "InfoPlist.xcstrings") and projects:
             inspection.add(MECHANICAL, "Localized Info.plist text: move it to `app.localizedInfoPlist` in "
                            "JibunKitFeature.json. See docs/guides/feature-build-requirements.md", name)
+    if not (base / MANIFEST).exists():
+        datamodels = sorted({
+            "/".join(parts[:index + 1])
+            for name in names if app_code(name)
+            for parts in [name.split("/")]
+            for index, part in enumerate(parts)
+            if part.endswith((".xcdatamodeld", ".momd", ".xcmappingmodel", ".mappingmodel"))
+        })
+        for model_dir in datamodels:
+            inspection.add(MECHANICAL, "Core Data model bundle: `migrate` preserves it as a package resource in "
+                           "Package.swift; load the compiled `.momd` from `Bundle.module` and store SQLite files "
+                           "under `MiniAppFiles`. See docs/guides/database-files.md", model_dir)
     count = inspect_code(base, names, inspection)
     inspection.found.append(f"{count} Swift file(s) checked")
     if not count and not projects and not packages:
@@ -1605,9 +1931,9 @@ def print_inspection(inspection):
 OTHER_LANGUAGES = {".m", ".mm", ".c", ".cc", ".cpp", ".h", ".hpp"}
 NOT_RESOURCES = {".entitlements", ".xcconfig", ".md", ".xctestplan", ".pch", ".modulemap"}
 # Resources that are directories to Xcode; a package declares the directory.
-RESOURCE_DIRECTORIES = (".xcassets", ".xcdatamodeld", ".xcmappingmodel", ".lproj", ".bundle", ".scnassets",
-                        ".xcstickers", ".rcproject", ".reality", ".mlpackage")
-COPIED_RESOURCES = (".bundle",)
+RESOURCE_DIRECTORIES = (".xcassets", ".xcdatamodeld", ".momd", ".xcmappingmodel", ".mappingmodel",
+                        ".lproj", ".bundle", ".scnassets", ".xcstickers", ".rcproject", ".reality", ".mlpackage")
+COPIED_RESOURCES = (".bundle", ".momd", ".mappingmodel")
 # Scene modifiers that have no View counterpart.
 SCENE_ONLY_MODIFIERS = {"commands", "commandsRemoved", "commandsReplaced", "windowResizability", "defaultSize",
                         "defaultPosition", "windowStyle", "windowToolbarStyle", "handlesExternalEvents",
@@ -1769,7 +2095,7 @@ def add_module_bundles(text, localized):
     return text, sorted(changed), sorted(left)
 
 
-def app_to_root_view(text, root_name, color_scheme=None):
+def app_to_root_view(text, root_name, color_scheme=None, swiftdata_store_name=None):
     """Turn the `@main` SwiftUI App in text into `public struct <root_name>: View`
     that shows its WindowGroup's content. Returns (text, notes), or (None, reason)."""
     masked = mask_code(text)
@@ -1793,6 +2119,7 @@ def app_to_root_view(text, root_name, color_scheme=None):
     content_close = closing_bracket(masked, position)
     content = text[position + 1:content_close]
     notes, modifiers, cursor = [], [], content_close + 1
+    swiftdata_schema = None
     modifier = re.compile(r"\s*\.\s*([A-Za-z_]\w*)")
     while True:
         condition = re.compile(r"\s*#if\b").match(masked, cursor, body_close)
@@ -1817,10 +2144,19 @@ def app_to_root_view(text, root_name, color_scheme=None):
             following = re.compile(r"\s*\%s" % bracket).match(masked, end, body_close)
             if following:
                 end = closing_bracket(masked, following.end() - 1) + 1
+        raw_modifier = text[found.start():end].strip()
         if found.group(1) in SCENE_ONLY_MODIFIERS:
             notes.append(f"dropped the scene modifier .{found.group(1)}, which a view does not have")
+        elif swiftdata_store_name and found.group(1) == "modelContainer" and swiftdata_schema is None:
+            parsed_schema = parse_model_container_modifier(raw_modifier)
+            if parsed_schema:
+                swiftdata_schema = parsed_schema
+                notes.append("rewrote `.modelContainer(for:)` to accept an explicit `storeDirectory: URL?` wired "
+                             "from `MiniAppFiles` in Integration")
+            else:
+                modifiers.append(raw_modifier)
         else:
-            modifiers.append(text[found.start():end].strip())
+            modifiers.append(raw_modifier)
         cursor = end
     if masked[cursor:body_close].strip():
         return None, "the App's body has more than one scene"
@@ -1849,23 +2185,387 @@ def app_to_root_view(text, root_name, color_scheme=None):
                      + (f"; the root view still uses `{delegate}`, so create what the app delegate provided in "
                         "the view or the MiniAppDefinition" if uses else "; move the app delegate's work"))
     initializer = re.compile(r"(?m)^(\s*)(?:(?:private|fileprivate|internal|public)\s+)?init\s*\(\s*\)")
-    if initializer.search(mask_code(members)):
-        members = initializer.sub(r"\1public init()", members, count=1)
-        initializer_line = ""
+    if swiftdata_schema:
+        container_prop = "\n    private let migratedModelContainer: Result<ModelContainer, Error>"
+        members = container_prop + members
+        init_match = initializer.search(mask_code(members))
+        if init_match:
+            brace_index = members.find("{", init_match.end())
+            if brace_index >= 0:
+                members = (
+                    members[:init_match.start()]
+                    + f"{init_match.group(1)}public init(storeDirectory: URL? = nil)"
+                    + members[init_match.end():brace_index + 1]
+                    + "\n        self.migratedModelContainer = Self.makeMigratedModelContainer(storeDirectory: storeDirectory)"
+                    + members[brace_index + 1:]
+                )
+            else:
+                members = initializer.sub(r"\1public init(storeDirectory: URL? = nil)", members, count=1)
+            initializer_line = ""
+        else:
+            initializer_line = (
+                "    public init(storeDirectory: URL? = nil) {\n"
+                "        self.migratedModelContainer = Self.makeMigratedModelContainer(storeDirectory: storeDirectory)\n"
+                "    }\n"
+            )
+        helper_method = (
+            f"\n    private static func makeMigratedModelContainer(storeDirectory: URL?) -> Result<ModelContainer, Error> {{\n"
+            f"        Result {{\n"
+            f"            let schema = {swiftdata_schema}\n"
+            f"            let directory: URL\n"
+            f"            if let storeDirectory {{\n"
+            f"                directory = storeDirectory\n"
+            f"            }} else {{\n"
+            f"                // Standalone fallback for independent previews/examples; the JibunKit host passes MiniAppFiles.directoryURL.\n"
+            f"                directory = URL.applicationSupportDirectory.appendingPathComponent({swift_string(swiftdata_store_name)}, isDirectory: true) // jibunkit: allow documents-directory\n"
+            f"            }}\n"
+            f"            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)\n"
+            f"            let configuration = ModelConfiguration(schema: schema, url: directory.appendingPathComponent({swift_string(swiftdata_store_name + '.store')}))\n"
+            f"            return try ModelContainer(for: schema, configurations: [configuration])\n"
+            f"        }}\n"
+            f"    }}\n"
+        )
+        view = [f"public struct {root_name}: View {{" + members.rstrip() + "\n"]
+        view.append("\n" + initializer_line + helper_method)
+        view.append("\n    public var body: some View {\n        switch migratedModelContainer {\n        case .success(let container):\n            Group {")
+        view.append(content.rstrip() + "\n            }\n            .modelContainer(container)")
+        for item in modifiers:
+            view.append("\n            " + item)
+        if color_scheme:
+            view.append(f"\n            .environment(\\.colorScheme, .{color_scheme})")
+        view.append(
+            "\n        case .failure(let error):\n"
+            "            ContentUnavailableView(\n"
+            "                \"Storage unavailable\",\n"
+            "                systemImage: \"exclamationmark.triangle\",\n"
+            "                description: Text(error.localizedDescription)\n"
+            "            )\n"
+            "        }\n    }\n}"
+        )
     else:
-        initializer_line = "    public init() {}\n"
-    view = [f"public struct {root_name}: View {{" + members.rstrip() + "\n"]
-    view.append("\n" + initializer_line + "\n    public var body: some View {\n        Group {")
-    view.append(content.rstrip() + "\n        }")
-    for item in modifiers:
-        view.append("\n        " + item)
-    if color_scheme:
-        view.append(f"\n        .environment(\\.colorScheme, .{color_scheme})")
-    view.append("\n    }\n}")
+        if initializer.search(mask_code(members)):
+            members = initializer.sub(r"\1public init()", members, count=1)
+            initializer_line = ""
+        else:
+            initializer_line = "    public init() {}\n"
+        view = [f"public struct {root_name}: View {{" + members.rstrip() + "\n"]
+        view.append("\n" + initializer_line + "\n    public var body: some View {\n        Group {")
+        view.append(content.rstrip() + "\n        }")
+        for item in modifiers:
+            view.append("\n        " + item)
+        if color_scheme:
+            view.append(f"\n        .environment(\\.colorScheme, .{color_scheme})")
+        view.append("\n    }\n}")
     result = text[:entry.start()] + "".join(view) + text[closing + 1:]
+    if swiftdata_schema and not re.search(r"(?m)^\s*import\s+SwiftData\b", result):
+        result = "import SwiftData\n" + result
+    if swiftdata_schema and not re.search(r"(?m)^\s*import\s+Foundation\b", result):
+        result = "import Foundation\n" + result
     if not re.search(r"(?m)^\s*import\s+SwiftUI\b", result):
         result = "import SwiftUI\n" + result
     return result, notes
+
+
+def coredata_store_helper_source(name):
+    return f"""#if canImport(CoreData)
+import CoreData
+import Foundation
+
+/// Feature-owned Core Data store placement helper written by `jibunkit-feature.py migrate`.
+/// Call `configure(storeDirectory:)` from `Integration/{name}MiniApp.swift` with
+/// `MiniAppFiles.shared(context:).directoryURL` so the SQLite store and its sidecars stay
+/// inside this Feature's isolated directory.
+public enum {name}PersistentStore {{
+    private final class Storage: @unchecked Sendable {{
+        private let lock = NSLock()
+        private var directory: URL?
+
+        func set(_ url: URL) {{
+            lock.lock()
+            directory = url
+            lock.unlock()
+        }}
+
+        func get() -> URL? {{
+            lock.lock()
+            defer {{ lock.unlock() }}
+            return directory
+        }}
+    }}
+
+    private static let storage = Storage()
+
+    public static func configure(storeDirectory: URL) {{
+        storage.set(storeDirectory)
+    }}
+
+    public static func resolvedStoreDirectory(override: URL? = nil) -> URL {{
+        if let override {{ return override }}
+        if let configured = storage.get() {{ return configured }}
+        // Standalone fallback for independent previews/examples; the JibunKit host calls configure(storeDirectory:).
+        return URL.applicationSupportDirectory.appendingPathComponent({swift_string(name)}, isDirectory: true) // jibunkit: allow documents-directory
+    }}
+
+    public static func makeContainer(name: String, storeDirectory: URL? = nil) -> NSPersistentContainer {{
+        guard let modelURL = Bundle.module.url(forResource: name, withExtension: "momd"),
+              let model = NSManagedObjectModel(contentsOf: modelURL) else {{
+            preconditionFailure("Missing compiled Core Data model \\(name).momd in Bundle.module")
+        }}
+        let container = NSPersistentContainer(name: name, managedObjectModel: model)
+        let directory = resolvedStoreDirectory(override: storeDirectory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        container.persistentStoreDescriptions = [
+            NSPersistentStoreDescription(url: directory.appendingPathComponent("\\(name).sqlite"))
+        ]
+        return container
+    }}
+}}
+#endif
+"""
+
+
+def rewrite_coredata_containers(text, helper_name):
+    """Rewrite unambiguous single-argument `NSPersistentContainer(name: ...)` calls to
+    `<helper_name>.makeContainer(name: ...)` when the file does not customize
+    `persistentStoreDescriptions`. Returns (text, rewritten_lines, manual_lines)."""
+    masked = mask_code(text)
+    custom_descriptions = bool(re.search(r"\.persistentStoreDescriptions\b|\bNSPersistentStoreDescription\b", masked))
+    edits, rewritten_lines, manual_lines = [], [], []
+    for match in re.finditer(r"\bNSPersistentContainer\s*\(", masked):
+        opening = match.end() - 1
+        closing = closing_bracket(masked, opening)
+        if closing < 0:
+            continue
+        spans = argument_spans(masked, opening + 1, closing)
+        line = masked.count("\n", 0, match.start()) + 1
+        if len(spans) == 1:
+            part_masked = masked[spans[0][0]:spans[0][1]].strip()
+            if re.match(r"^name\s*:", part_masked):
+                if custom_descriptions:
+                    manual_lines.append(line)
+                else:
+                    raw_arg = text[spans[0][0]:spans[0][1]].strip()
+                    edits.append((match.start(), closing + 1, f"{helper_name}.makeContainer({raw_arg})"))
+                    rewritten_lines.append(line)
+                continue
+        manual_lines.append(line)
+    for start, end, replacement in sorted(edits, reverse=True):
+        text = text[:start] + replacement + text[end:]
+    return text, sorted(set(rewritten_lines)), sorted(set(manual_lines))
+
+
+def make_struct_public_with_init(text, masked, match, body_type_pattern=None, strip_main=False, ensure_init=True):
+    """Update one struct declaration in `text` to be `public`, optionally stripping `@main`,
+    making `var body` public, and ensuring `public init()`. Returns (edits_list, struct_close)."""
+    open_brace = match.end() - 1
+    close_brace = closing_bracket(masked, open_brace)
+    if close_brace < 0:
+        return [], -1
+    edits = []
+    indent = match.group(1)
+    had_main = bool(match.group(2))
+    modifiers = match.group(3)
+    struct_name = match.group(4)
+    if strip_main and had_main:
+        # Remove `@main` and any whitespace/newline right after it up to the struct modifiers.
+        main_start = match.start(2)
+        next_start = match.start(3) if modifiers else match.start(4) - len("struct ")
+        # Find the `struct` keyword start precisely.
+        struct_kw = re.search(r"\bstruct\b", masked[match.start():open_brace])
+        struct_pos = match.start() + struct_kw.start() if struct_kw else next_start
+        prefix_start = match.start(3) if modifiers.strip() else struct_pos
+        if "\n" in text[main_start:prefix_start]:
+            # `@main` was on its own line; remove the whole line.
+            line_start = text.rfind("\n", 0, main_start) + 1
+            next_nl = text.find("\n", main_start)
+            edits.append((line_start, next_nl + 1 if next_nl >= 0 else prefix_start, ""))
+        else:
+            edits.append((main_start, prefix_start, ""))
+    # Ensure `public` modifier on the struct declaration.
+    clean_mods = re.sub(r"\b(?:private|fileprivate|internal|public)\s+", "", modifiers)
+    struct_kw = re.search(r"\bstruct\b", masked[match.start():open_brace])
+    if struct_kw:
+        struct_pos = match.start() + struct_kw.start()
+        mod_start = match.start(3) if modifiers else struct_pos
+        new_mods = "public " + clean_mods
+        if text[mod_start:struct_pos] != new_mods:
+            edits.append((mod_start, struct_pos, new_mods))
+    inner_masked = masked[open_brace + 1:close_brace]
+    inner_offset = open_brace + 1
+    # Make `var body` public if requested.
+    if body_type_pattern:
+        body_match = re.search(
+            r"(?m)^([ \t]*)((?:(?:private|fileprivate|internal|public|nonisolated)\s+)*)(var\s+body\s*:\s*" + body_type_pattern + r")",
+            inner_masked,
+        )
+        if body_match and not re.search(r"\bpublic\b", body_match.group(2)):
+            b_clean = re.sub(r"\b(?:private|fileprivate|internal)\s+", "", body_match.group(2))
+            edits.append((
+                inner_offset + body_match.start(2),
+                inner_offset + body_match.start(3),
+                "public " + b_clean,
+            ))
+    if ensure_init:
+        init_match = re.search(r"(?m)^([ \t]*)((?:(?:private|fileprivate|internal|public)\s+)*)init\s*\(", inner_masked)
+        if init_match:
+            if not re.search(r"\bpublic\b", init_match.group(2)):
+                i_clean = re.sub(r"\b(?:private|fileprivate|internal)\s+", "", init_match.group(2))
+                edits.append((
+                    inner_offset + init_match.start(2),
+                    inner_offset + init_match.start(2) + len(init_match.group(2)),
+                    "public " + i_clean,
+                ))
+        else:
+            edits.append((open_brace + 1, open_brace + 1, f"\n{indent}    public init() {{}}\n"))
+    return edits, close_brace
+
+
+def rewrite_widget_swift(text):
+    """Strip `@main` from WidgetBundle/Widget/ControlWidget declarations, make them and
+    their `init()`/`body` public, and discover widget expressions for JibunKitFeature.json."""
+    masked = mask_code(text)
+    all_edits = []
+    stripped_main = []
+    concrete_widgets = []
+    bundle_widgets = []
+    live_activities = bool(re.search(r"\bActivityConfiguration\b", masked))
+    complex_bundle = False
+    for match in WIDGET_TYPE_DECL.finditer(masked):
+        name = match.group(4)
+        conformances = {part.strip().split(".")[-1] for part in match.group(5).split(",")}
+        is_bundle = "WidgetBundle" in conformances
+        is_widget = bool({"Widget", "ControlWidget"} & conformances)
+        if not (is_bundle or is_widget):
+            continue
+        if match.group(2):
+            stripped_main.append(name)
+        body_pattern = r"some\s+(?:WidgetKit\.)?(?:Widget|WidgetConfiguration|ControlWidgetConfiguration)"
+        edits, close_brace = make_struct_public_with_init(
+            text, masked, match, body_type_pattern=body_pattern, strip_main=True, ensure_init=True
+        )
+        all_edits.extend(edits)
+        if is_widget and not is_bundle:
+            concrete_widgets.append(name)
+        if is_bundle and close_brace > match.end():
+            inner = masked[match.end():close_brace]
+            body_match = re.search(r"\bvar\s+body\s*:\s*some\s+(?:WidgetKit\.)?Widget\s*\{", inner)
+            if body_match:
+                b_open = match.end() + body_match.end() - 1
+                b_close = closing_bracket(masked, b_open)
+                if b_close > b_open:
+                    body_text = text[b_open + 1:b_close]
+                    body_masked = masked[b_open + 1:b_close]
+                    if re.search(r"#if\b|\bif\b|\bActivityConfiguration\b", body_masked):
+                        complex_bundle = True
+                    for call in re.finditer(r"\b([A-Z][A-Za-z0-9_]*)\s*\(\s*\)", body_masked):
+                        expr = f"{call.group(1)}()"
+                        if expr not in bundle_widgets:
+                            bundle_widgets.append(expr)
+    # Apply non-overlapping edits from right to left.
+    for start, end, replacement in sorted(all_edits, key=lambda item: (item[0], item[1]), reverse=True):
+        text = text[:start] + replacement + text[end:]
+    return text, {
+        "stripped_main": stripped_main,
+        "concrete_widgets": concrete_widgets,
+        "bundle_widgets": bundle_widgets,
+        "live_activities": live_activities,
+        "complex_bundle": complex_bundle,
+    }
+
+
+def app_intents_package_source(struct_name):
+    return f"""#if canImport(AppIntents)
+import AppIntents
+
+/// Exposes this package's App Intents and App Entities to Xcode metadata extraction.
+/// Written by `jibunkit-feature.py migrate`.
+public struct {struct_name}: AppIntentsPackage {{
+    public init() {{}}
+}}
+#endif
+"""
+
+
+def widget_intents_integration_source(name, package_struct):
+    return f"""#if os(iOS) && canImport(AppIntents)
+import AppIntents
+import {name}Widgets
+
+/// Registers {name}Widgets' AppIntentsPackage in the host widget extension target.
+/// Written by `jibunkit-feature.py migrate`.
+struct {name}WidgetExtensionAppIntentsPackage: AppIntentsPackage {{
+    static var includedPackages: [any AppIntentsPackage.Type] {{
+        [{package_struct}.self]
+    }}
+}}
+#endif
+"""
+
+
+def promote_intent_types_public(text, target_names=None):
+    """Make AppIntent / WidgetConfigurationIntent / ControlConfigurationIntent / AppEntity
+    declarations (and their `title`, `init()`, and `perform()`) public so host shortcuts and
+    metadata wiring can reference them. Returns (new_text, promoted_names)."""
+    masked = mask_code(text)
+    pattern = re.compile(
+        r"(?m)^([ \t]*)()((?:(?:public|internal|private|fileprivate|final)\s+)*)(struct|class|enum|actor)\s+"
+        r"([A-Za-z_]\w*)\s*:\s*([^{]*\b(?:AppIntent|WidgetConfigurationIntent|ControlConfigurationIntent|AppEntity)\b[^{]*)\{"
+    )
+    edits, promoted = [], []
+    for match in pattern.finditer(masked):
+        indent = match.group(1)
+        modifiers = match.group(3)
+        kind = match.group(4)
+        type_name = match.group(5)
+        if target_names is not None and type_name not in target_names:
+            continue
+        open_brace = match.end() - 1
+        close_brace = closing_bracket(masked, open_brace)
+        if close_brace < 0:
+            continue
+        changed_this = False
+        if not re.search(r"\bpublic\b", modifiers):
+            clean_mods = re.sub(r"\b(?:private|fileprivate|internal)\s+", "", modifiers)
+            edits.append((match.start(3), match.start(4), "public " + clean_mods))
+            changed_this = True
+        inner_offset = open_brace + 1
+        inner_masked = masked[inner_offset:close_brace]
+        for member_pattern in (
+            r"(?m)^([ \t]*)((?:(?:private|fileprivate|internal|public|nonisolated)\s+)*)(static\s+(?:var|let)\s+title\b)",
+            r"(?m)^([ \t]*)((?:(?:private|fileprivate|internal|public|nonisolated)\s+)*)(func\s+perform\s*\()",
+        ):
+            for member in re.finditer(member_pattern, inner_masked):
+                if not re.search(r"\bpublic\b", member.group(2)):
+                    clean = re.sub(r"\b(?:private|fileprivate|internal)\s+", "", member.group(2))
+                    edits.append((inner_offset + member.start(2), inner_offset + member.start(3), "public " + clean))
+                    changed_this = True
+        init_match = re.search(r"(?m)^([ \t]*)((?:(?:private|fileprivate|internal|public)\s+)*)init\s*\(", inner_masked)
+        if init_match:
+            if not re.search(r"\bpublic\b", init_match.group(2)):
+                clean = re.sub(r"\b(?:private|fileprivate|internal)\s+", "", init_match.group(2))
+                edits.append((
+                    inner_offset + init_match.start(2),
+                    inner_offset + init_match.start(2) + len(init_match.group(2)),
+                    "public " + clean,
+                ))
+                changed_this = True
+        elif kind == "struct":
+            # Only synthesize `public init() {}` if there are no uninitialized non-wrapped stored properties.
+            has_uninit_stored = False
+            for line in inner_masked.splitlines():
+                stripped = line.strip()
+                if re.match(r"^(?:(?:public|internal|private|fileprivate)\s+)?(?:let|var)\s+[A-Za-z_]\w*\s*:", stripped):
+                    if "=" not in stripped and "{" not in stripped:
+                        has_uninit_stored = True
+                        break
+            if not has_uninit_stored:
+                edits.append((open_brace + 1, open_brace + 1, f"\n{indent}    public init() {{}}\n"))
+                changed_this = True
+        if changed_this:
+            promoted.append(type_name)
+    for start, end, replacement in sorted(edits, key=lambda item: (item[0], item[1]), reverse=True):
+        text = text[:start] + replacement + text[end:]
+    return text, promoted
 
 
 def strings_table(data):
@@ -1942,6 +2642,22 @@ def package_identity(location):
     return re.sub(r"\.git$", "", location.rstrip("/").replace("\\", "/").split("/")[-1].split(":")[-1])
 
 
+class WidgetTargetSource:
+    """What migrate takes from a WidgetKit extension target."""
+
+    def __init__(self, name, where):
+        self.name = name
+        self.where = where
+        self.files = []
+        self.plist = {}
+        self.entitlements = {}
+        self.dependencies = []
+        self.products = []
+        self.local_packages = {}
+        self.swift5 = False
+        self.notes = []
+
+
 class AppSource:
     """What migrate takes from an app: its files and how it was built."""
 
@@ -1957,6 +2673,7 @@ class AppSource:
         self.region = "en"
         self.title = None
         self.notes = []          # (section, message)
+        self.widget_targets = [] # list of WidgetTargetSource
 
 
 def members_of(names, paths):
@@ -1982,9 +2699,9 @@ def local_libraries(base, names, cache={}):
     return cache[key]
 
 
-def xcode_app_source(base, names, xcode, identifier, target, values):
+def populate_xcode_target_source(source, base, names, xcode, identifier, target, values):
+    """Populate files, plist, entitlements, swift5, and package dependencies from one Xcode target."""
     name = target.get("name", identifier)
-    source = AppSource(f"Xcode project {xcode.project}, target {name}")
     relative = lambda path: path.resolve().relative_to(base.resolve()).as_posix() if path and inside(base, path) else None
     paths, excluded = [], set()
     for phase in target.get("buildPhases", []):
@@ -1994,7 +2711,13 @@ def xcode_app_source(base, names, xcode, identifier, target, values):
         for build_file in phase.get("files", []):
             reference_id = xcode.objects.get(build_file, {}).get("fileRef")
             reference = xcode.objects.get(reference_id, {})
-            children = reference.get("children", []) if reference.get("isa") == "PBXVariantGroup" else [reference_id]
+            isa = reference.get("isa")
+            if isa == "PBXVariantGroup":
+                children = reference.get("children", [])
+            elif isa == "XCVersionGroup":
+                children = [reference_id] if xcode.file_path(reference_id) else reference.get("children", [])
+            else:
+                children = [reference_id]
             paths += [relative(xcode.file_path(child)) for child in children]
     members = set(target.get("fileSystemSynchronizedGroups", []))
     for group, item in xcode.objects.items():
@@ -2011,7 +2734,7 @@ def xcode_app_source(base, names, xcode, identifier, target, values):
                     and exception.get("target") == identifier:
                 # Exceptions leave files out of a folder the target includes,
                 # and add files of a folder it does not include.
-                listed = {f"{folder}/{name}" for name in exception.get("membershipExceptions", [])}
+                listed = {f"{folder}/{item_name}" for item_name in exception.get("membershipExceptions", [])}
                 if group in members:
                     excluded |= listed
                 else:
@@ -2033,13 +2756,6 @@ def xcode_app_source(base, names, xcode, identifier, target, values):
     source.entitlements = read_plist(base, xcode.srcroot / entitlements if entitlements else None, scratch, name)
     language = version_tuple(setting(values, "SWIFT_VERSION"))
     source.swift5 = not language or language < (6, 0)
-    source.region = xcode.root.get("developmentRegion") or "en"
-    source.title = source.plist.get("CFBundleDisplayName") or source.plist.get("CFBundleName") or name
-    if not isinstance(source.title, str) or "$(" in source.title:
-        source.title = name
-    minimum = version_tuple(setting(values, "IPHONEOS_DEPLOYMENT_TARGET"))
-    require(not minimum or minimum <= HOST_IOS,
-            f"{name} needs iOS {'.'.join(map(str, minimum or ()))}; JibunKit is built for iOS {'.'.join(map(str, HOST_IOS))}")
     for dependency in target.get("packageProductDependencies", []):
         dependency = xcode.objects.get(dependency, {})
         product = dependency.get("productName", "")
@@ -2073,6 +2789,43 @@ def xcode_app_source(base, names, xcode, identifier, target, values):
         if declaration not in source.dependencies:
             source.dependencies.append(declaration)
         source.products.append(f".product(name: {swift_string(product)}, package: {swift_string(identity)})")
+
+
+def xcode_app_source(base, names, xcode, identifier, target, values):
+    name = target.get("name", identifier)
+    source = AppSource(f"Xcode project {xcode.project}, target {name}")
+    populate_xcode_target_source(source, base, names, xcode, identifier, target, values)
+    source.region = xcode.root.get("developmentRegion") or "en"
+    source.title = source.plist.get("CFBundleDisplayName") or source.plist.get("CFBundleName") or name
+    if not isinstance(source.title, str) or "$(" in source.title:
+        source.title = name
+    minimum = version_tuple(setting(values, "IPHONEOS_DEPLOYMENT_TARGET"))
+    require(not minimum or minimum <= HOST_IOS,
+            f"{name} needs iOS {'.'.join(map(str, minimum or ()))}; JibunKit is built for iOS {'.'.join(map(str, HOST_IOS))}")
+    # Discover WidgetKit extension targets in the same Xcode project.
+    dep_targets = {
+        xcode.objects.get(dep_id, {}).get("target")
+        for dep_id in target.get("dependencies", [])
+    }
+    widget_candidates = []
+    scratch = Inspection()
+    for w_id, w_target, w_values, w_platforms in xcode.targets():
+        if w_target.get("productType") not in EXTENSION_TYPES or not ios_platforms(w_platforms):
+            continue
+        w_name = w_target.get("name", w_id)
+        w_where = f"{xcode.project.rsplit('/', 1)[-1]} {w_name}"
+        w_plist = xcode.info_plist(w_values, w_name, scratch, w_where)
+        if extension_point(w_plist) == "com.apple.widgetkit-extension":
+            widget_candidates.append((w_id, w_name, w_where, w_target, w_values))
+    if dep_targets:
+        linked = [item for item in widget_candidates if item[0] in dep_targets]
+        if linked:
+            widget_candidates = linked
+    for w_id, w_name, w_where, w_target, w_values in widget_candidates:
+        widget_source = WidgetTargetSource(w_name, w_where)
+        populate_xcode_target_source(widget_source, base, names, xcode, w_id, w_target, w_values)
+        if widget_source.files:
+            source.widget_targets.append(widget_source)
     return source
 
 
@@ -2153,51 +2906,179 @@ def resource_entry(relative):
     return relative
 
 
-def package_manifest(name, source, resources, localized):
+def package_manifest(name, source, resources, localized, widget_spec=None, shared_spec=None):
     lines = ["// swift-tools-version: 6.0", "// Written by `jibunkit-feature.py migrate`.", "import PackageDescription",
              "", "let package = Package(", f"    name: {swift_string(name)},"]
     if localized:
         lines.append(f"    defaultLocalization: {swift_string(source.region)},")
-    lines += ['    platforms: [.iOS("26.0")],',
-              f"    products: [.library(name: {swift_string(name + 'Feature')}, targets: [{swift_string(name + 'Feature')}])],"]
+    lines.append('    platforms: [.iOS("26.0")],')
+    products = [f".library(name: {swift_string(name + 'Feature')}, targets: [{swift_string(name + 'Feature')}])"]
+    if widget_spec:
+        products.append(f".library(name: {swift_string(name + 'Widgets')}, targets: [{swift_string(name + 'Widgets')}])")
+    if len(products) == 1:
+        lines.append(f"    products: [{products[0]}],")
+    else:
+        lines.append("    products: [")
+        lines += [f"        {product}," for product in products]
+        lines.append("    ],")
     if source.dependencies:
         lines.append("    dependencies: [")
         lines += [f"        {dependency}," for dependency in source.dependencies]
         lines.append("    ],")
-    target = [f"            name: {swift_string(name + 'Feature')}"]
-    if source.products:
-        target.append("            dependencies: [\n" + "".join(f"                {product},\n" for product in source.products)
-                      + "            ]")
-    if resources:
-        target.append("            resources: [\n" + "".join(
-            f"                .{'copy' if entry.endswith(COPIED_RESOURCES) else 'process'}({swift_string(entry)}),\n"
-            for entry in resources) + "            ]")
-    if source.swift5:
-        target.append("            swiftSettings: [.swiftLanguageMode(.v5)]")
-    lines.append("    targets: [\n        .target(\n" + ",\n".join(target) + "\n        ),\n    ]")
+
+    def render_target(target_name, deps=None, path=None, target_resources=None, swift5=False):
+        parts = [f"            name: {swift_string(target_name)}"]
+        if deps:
+            parts.append("            dependencies: [\n" + "".join(f"                {dep},\n" for dep in deps)
+                         + "            ]")
+        if path:
+            parts.append(f"            path: {swift_string(path)}")
+        if target_resources:
+            parts.append("            resources: [\n" + "".join(
+                f"                .{'copy' if entry.endswith(COPIED_RESOURCES) else 'process'}({swift_string(entry)}),\n"
+                for entry in target_resources) + "            ]")
+        if swift5:
+            parts.append("            swiftSettings: [.swiftLanguageMode(.v5)]")
+        return "        .target(\n" + ",\n".join(parts) + "\n        ),"
+
+    target_blocks = []
+    if shared_spec:
+        target_blocks.append(render_target(
+            f"{name}Shared",
+            swift5=shared_spec.get("swift5", False),
+        ))
+    feature_deps = ([swift_string(f"{name}Shared")] if shared_spec else []) + list(source.products)
+    target_blocks.append(render_target(
+        f"{name}Feature",
+        deps=feature_deps,
+        target_resources=resources,
+        swift5=source.swift5,
+    ))
+    if widget_spec:
+        widget_deps = ([swift_string(f"{name}Shared")] if shared_spec else []) + list(widget_spec.get("products", []))
+        target_blocks.append(render_target(
+            f"{name}Widgets",
+            deps=widget_deps,
+            path="Widgets",
+            target_resources=widget_spec.get("resources", []),
+            swift5=widget_spec.get("swift5", False),
+        ))
+    lines.append("    targets: [\n" + "\n".join(target_blocks) + "\n    ]")
     lines.append(")")
     return "\n".join(lines) + "\n"
 
 
-def integration_source(name, feature_id, title):
-    return f"""#if os(iOS)
-import JibunKitCore
-import {name}Feature
+def integration_source(name, feature_id, title, swiftdata_store=False, coredata_store=False, app_intents_package=None):
+    needs_files = swiftdata_store or coredata_store
+    imports = ["import JibunKitCore", f"import {name}Feature"]
+    if needs_files:
+        imports.append("import SwiftUI")
+    lines = ["#if os(iOS)", *imports, ""]
+    lines.append(f"/// Connects {name} to the JibunKit host. Written by `jibunkit-feature.py migrate`;")
+    lines.append("/// JibunKitFeature.json lists this directory, so the host app compiles it.")
+    lines.append("@MainActor")
+    lines.append(f"enum {name}MiniApp {{")
+    if needs_files:
+        lines.append(f"    static let id = MiniAppID({swift_string(feature_id)})")
+        lines.append("    private static let storeDirectory: Result<URL, Error> = Result {")
+        lines.append("        let files = try MiniAppFiles.shared(context: MiniAppContext(id: id))")
+        lines.append("        try files.prepareDirectory()")
+        if coredata_store:
+            lines.append(f"        {name}PersistentStore.configure(storeDirectory: files.directoryURL)")
+        lines.append("        return files.directoryURL")
+        lines.append("    }")
+        lines.append("")
+        lines.append("    static let definition = MiniAppDefinition(")
+        lines.append("        id: id,")
+        lines.append(f"        title: {swift_string(title)},")
+        lines.append('        systemImage: "square.grid.2x2"')
+        lines.append("    ) { _ in")
+        lines.append("        switch storeDirectory {")
+        if swiftdata_store:
+            lines.append("        case .success(let directory):")
+            lines.append(f"            {name}RootView(storeDirectory: directory)")
+        else:
+            lines.append("        case .success:")
+            lines.append(f"            {name}RootView()")
+        lines.append("        case .failure(let error):")
+        lines.append('            ContentUnavailableView(')
+        lines.append('                "Storage unavailable",')
+        lines.append('                systemImage: "exclamationmark.triangle",')
+        lines.append("                description: Text(error.localizedDescription)")
+        lines.append("            )")
+        lines.append("        }")
+        lines.append("    }")
+    else:
+        lines.append("    static let definition = MiniAppDefinition(")
+        lines.append(f"        id: MiniAppID({swift_string(feature_id)}),")
+        lines.append(f"        title: {swift_string(title)},")
+        lines.append('        systemImage: "square.grid.2x2"')
+        lines.append("    ) { _ in")
+        lines.append(f"        {name}RootView()")
+        lines.append("    }")
+    lines.append("}")
+    if app_intents_package:
+        lines += [
+            "",
+            "#if canImport(AppIntents)",
+            "import AppIntents",
+            "",
+            f"struct {name}HostAppIntentsPackage: AppIntentsPackage {{",
+            "    static var includedPackages: [any AppIntentsPackage.Type] {",
+            f"        [{app_intents_package}.self]",
+            "    }",
+            "}",
+            "#endif",
+        ]
+    lines.append("#endif")
+    return "\n".join(lines) + "\n"
 
-/// Connects {name} to the JibunKit host. Written by `jibunkit-feature.py migrate`;
-/// JibunKitFeature.json lists this directory, so the host app compiles it.
-@MainActor
-enum {name}MiniApp {{
-    static let definition = MiniAppDefinition(
-        id: MiniAppID({swift_string(feature_id)}),
-        title: {swift_string(title)},
-        systemImage: "square.grid.2x2"
-    ) {{ _ in
-        {name}RootView()
-    }}
-}}
-#endif
-"""
+
+def copy_plist_and_entitlements(plist, entitlements, base, info_strings, root_view_rewritten, section_label, notes, changed):
+    """Filter Info.plist, entitlements, and InfoPlist.strings into a JibunKitFeature.json section."""
+    section, copied, skipped, copied_entitlements = {}, [], [], []
+    for key, value in sorted(plist.items()):
+        if key in HOST_PLIST_KEYS or key.startswith(HOST_PLIST_PREFIXES) or key.endswith("_Generation") \
+                or value in ("", None) or key in HOST_IDENTITY_KEYS:
+            continue
+        if key in MANUAL_PLIST_KEYS:
+            if section_label == "app" and key == "UIUserInterfaceStyle" and root_view_rewritten:
+                continue
+            if section_label == "widget" and key == "NSExtension":
+                continue
+            skipped.append(key)
+            continue
+        value = plist_copy(value)
+        if value is None:
+            skipped.append(key)
+        else:
+            section.setdefault("infoPlist", {})[key] = value
+            copied.append(key)
+    for key, value in sorted(entitlements.items()):
+        if key in FREE_SIGNING_ENTITLEMENTS:
+            notes.append((MANUAL, f"The entitlement {key} ({FREE_SIGNING_ENTITLEMENTS[key]}) was not copied: it "
+                                  f"usually needs a paid Apple Developer Program membership. Add it under "
+                                  f"`{section_label}.entitlements` if your signing supports it."))
+        elif key in SIGNING_ENTITLEMENTS or key.startswith("com.apple.security."):
+            continue
+        elif plist_copy(value) is not None:
+            section.setdefault("entitlements", {})[key] = plist_copy(value)
+            copied_entitlements.append(key)
+    localized_plist = localized_info_plist(base, info_strings)
+    if localized_plist:
+        section["localizedInfoPlist"] = localized_plist
+        changed.append(f"Localized Info.plist text ({', '.join(sorted(localized_plist))}) is under "
+                       f"`{section_label}.localizedInfoPlist` in JibunKitFeature.json.")
+    if copied:
+        changed.append(f"Info.plist keys are under `{section_label}.infoPlist` in JibunKitFeature.json: "
+                       f"{', '.join(copied)}.")
+    if copied_entitlements:
+        changed.append(f"Entitlements are under `{section_label}.entitlements` in JibunKitFeature.json: "
+                       f"{', '.join(copied_entitlements)}.")
+    if skipped:
+        notes.append((MANUAL, f"Info.plist keys that were not copied ({section_label}): {', '.join(skipped)}. "
+                              "`inspect` explains each one; move what the Feature needs by hand."))
+    return section
 
 
 def migrate_feature(root, repository, ref="HEAD", path="", name=None, target=None, feature_id=None):
@@ -2235,12 +3116,19 @@ def migrate_feature(root, repository, ref="HEAD", path="", name=None, target=Non
               f"This Feature is a draft: `sync`, `check` and CI leave it out, so it does not affect builds. When "
               f"it compiles and `check Modules/{name}` reports nothing, run `python3 Tools/jibunkit-feature.py "
               f"connect {name}`.\n")
+    migrated_widgets = {widget.where for widget in source.widget_targets}
     left_out = []
     for (section, message), places in before.items.items():
+        remaining_places = [place for place in places if place not in migrated_widgets]
+        if places and not remaining_places:
+            continue
         # Code findings are reported again on the moved files under "Still to change".
-        project_level = places and all(".xcodeproj " in place or place in ("Podfile", "Cartfile") for place in places)
+        project_level = remaining_places and all(
+            ".xcodeproj " in place or place in ("Podfile", "Cartfile") for place in remaining_places
+        )
         if section == UNSUPPORTED or (section == MANUAL and project_level):
-            left_out.append(f"- {message}" + (f" ({', '.join(places[:SHOWN_LOCATIONS])})" if places else ""))
+            left_out.append(f"- {message}" + (f" ({', '.join(remaining_places[:SHOWN_LOCATIONS])})"
+                                              if remaining_places else ""))
     text = header + report
     if left_out:
         text += "\n## Not brought from the app\n\n" + "\n".join(sorted(left_out)) + "\n"
@@ -2259,22 +3147,78 @@ def migrate_files(root, module, name, feature_id, base, names, source):
     resources = [file for file in files if file not in swift and file not in other_code and file not in info_strings
                  and Path(file).suffix not in NOT_RESOURCES and Path(file).name not in ("Info.plist",)
                  and not Path(file).name.startswith("LaunchScreen.")]
-    common = posixpath.commonpath([posixpath.dirname(file) for file in swift + resources])
+
+    # Separate WidgetKit extension target files and detect shared Swift files compiled by both targets.
+    widget_all_files = []
+    widget_products = []
+    widget_plist, widget_entitlements = {}, {}
+    widget_swift5 = False
+    for wt in source.widget_targets:
+        notes.extend(wt.notes)
+        widget_all_files.extend(file for file in wt.files if Path(file).name != ".DS_Store" and file not in widget_all_files)
+        for dep in wt.dependencies:
+            if dep not in source.dependencies:
+                source.dependencies.append(dep)
+        for ident, pkg_path in wt.local_packages.items():
+            source.local_packages.setdefault(ident, pkg_path)
+        for prod in wt.products:
+            if prod not in widget_products:
+                widget_products.append(prod)
+        widget_plist.update(wt.plist)
+        widget_entitlements.update(wt.entitlements)
+        widget_swift5 = widget_swift5 or wt.swift5
+
+    widget_swift = [file for file in widget_all_files if file.endswith(".swift")]
+    widget_other_code = [file for file in widget_all_files if Path(file).suffix in OTHER_LANGUAGES]
+    widget_info_strings = [file for file in widget_all_files if Path(file).name in ("InfoPlist.strings", "InfoPlist.xcstrings")]
+    widget_resources = [
+        file for file in widget_all_files
+        if file not in widget_swift and file not in widget_other_code and file not in widget_info_strings
+        and Path(file).suffix not in NOT_RESOURCES and Path(file).name not in ("Info.plist",)
+        and not Path(file).name.startswith("LaunchScreen.")
+    ]
+    shared_swift = sorted(set(swift) & set(widget_swift))
+    if shared_swift:
+        swift = [file for file in swift if file not in shared_swift]
+        widget_swift = [file for file in widget_swift if file not in shared_swift]
+
+    common = posixpath.commonpath([posixpath.dirname(file) for file in swift + resources]) if (swift + resources) else ""
     inside_target = lambda file: file[len(common) + 1:] if common else file
     localized = any(Path(file).name in ("Localizable.strings", "Localizable.xcstrings") or ".lproj/" in file
                     or file.endswith(".xcstrings") for file in resources)
+    widget_localized = any(Path(file).name in ("Localizable.strings", "Localizable.xcstrings") or ".lproj/" in file
+                           or file.endswith(".xcstrings") for file in widget_resources)
+
+    # Detect Core Data usage across app and shared sources/resources before rewriting.
+    has_coredata_model = any(
+        any(part.endswith((".xcdatamodeld", ".momd")) for part in file.split("/"))
+        for file in resources
+    )
+    has_coredata_code = False
+    for file in swift + shared_swift:
+        raw = (base / file).read_bytes().decode("utf-8", errors="replace")
+        if re.search(r"(?m)^\s*import\s+CoreData\b|\bNSPersistent(?:CloudKit)?Container\b", mask_code(raw)):
+            has_coredata_code = True
+            break
+    coredata_store = has_coredata_model or has_coredata_code
+
     new(root, name, run_sync=False)
     target = module / "Sources" / f"{name}Feature"
     template_view = target / f"{name}RootView.swift"
     template_text = template_view.read_bytes()
     template_view.unlink()
     root_view = None
+    swiftdata_store = False
     color = {"dark": "dark", "light": "light"}.get(str(source.plist.get("UIUserInterfaceStyle", "")).lower())
     clash = False
     for file in swift:
         text = (base / file).read_bytes().decode("utf-8", errors="replace")
         if re.search(r"\b(?:struct|class|enum)\s+%sRootView\b" % name, text):
             clash = True
+
+    feature_written_swift = {}
+    coredata_manual_places = []
+    swiftdata_manual_places = []
     for file in sorted(swift):
         data = (base / file).read_bytes()
         try:
@@ -2284,9 +3228,11 @@ def migrate_files(root, module, name, feature_id, base, names, source):
             notes.append((MANUAL, f"{inside_target(file)} is not UTF-8 text and was copied unchanged."))
             continue
         if root_view is None and not clash and re.search(r"@main\b", mask_code(text)):
-            rewritten, result = app_to_root_view(text, f"{name}RootView", color)
+            rewritten, result = app_to_root_view(text, f"{name}RootView", color, swiftdata_store_name=name)
             if rewritten is not None:
                 text, root_view = rewritten, inside_target(file)
+                if "public init(storeDirectory: URL? = nil)" in text:
+                    swiftdata_store = True
                 changed.append(f"`{root_view}`: the `@main` App is now `public struct {name}RootView: View`, which "
                                "shows the WindowGroup's content; the host opens it from the MiniAppDefinition.")
                 changed += [f"`{root_view}`: {note}." for note in result]
@@ -2296,6 +3242,28 @@ def migrate_files(root, module, name, feature_id, base, names, source):
             else:
                 notes.append((MANUAL, f"`{inside_target(file)}`: the App was not changed ({result}). Show its first "
                                       f"screen from `{name}RootView`."))
+        if coredata_store:
+            text, cd_rewritten, cd_manual = rewrite_coredata_containers(text, f"{name}PersistentStore")
+            if cd_rewritten:
+                changed.append(
+                    f"`{inside_target(file)}` lines {', '.join(map(str, cd_rewritten))}: rewrote "
+                    f"`NSPersistentContainer(name:)` to `{name}PersistentStore.makeContainer(name:)` "
+                    "(loads model from `Bundle.module` and stores under `MiniAppFiles`)."
+                )
+            for line in cd_manual:
+                coredata_manual_places.append(f"Sources/{name}Feature/{inside_target(file)}:{line}")
+            if re.search(r"\bNSPersistentCloudKitContainer\s*\(", mask_code(text)):
+                coredata_manual_places.append(f"Sources/{name}Feature/{inside_target(file)} (NSPersistentCloudKitContainer)")
+        # Check for remaining non-trivial SwiftData container / configuration constructors.
+        masked_after = mask_code(text)
+        for match in re.finditer(r"(?:\.modelContainer|\bModelContainer)\((?=\s*for:)", masked_after):
+            if not re.search(r"\bconfigurations?:|\binMemory:\s*true", call_arguments(masked_after, match.end())):
+                line = masked_after.count("\n", 0, match.start()) + 1
+                swiftdata_manual_places.append(f"Sources/{name}Feature/{inside_target(file)}:{line}")
+        for match in re.finditer(r"\bModelConfiguration\(", masked_after):
+            if not re.search(r"\burl:|\bisStoredInMemoryOnly:\s*true", call_arguments(masked_after, match.end())):
+                line = masked_after.count("\n", 0, match.start()) + 1
+                swiftdata_manual_places.append(f"Sources/{name}Feature/{inside_target(file)}:{line}")
         text, rewrites, left = add_module_bundles(text, localized)
         for rule in sorted({rule for rule, _ in rewrites}):
             lines = [str(line) for kind, line in rewrites if kind == rule]
@@ -2304,11 +3272,253 @@ def migrate_files(root, module, name, feature_id, base, names, source):
         for rule, line in left:
             notes.append((MANUAL, f"`{inside_target(file)}:{line}`: a {rule} call with several arguments; give it "
                                   "the Feature's bundle (`in: .module`)."))
-        write_file(target, inside_target(file), text.encode("utf-8"))
+        rel_dest = inside_target(file)
+        feature_written_swift[rel_dest] = text
+        write_file(target, rel_dest, text.encode("utf-8"))
+
+    if coredata_store:
+        helper_rel = f"{name}PersistentStore.swift"
+        write_file(target, helper_rel, coredata_store_helper_source(name).encode("utf-8"))
+        changed.append(f"`Sources/{name}Feature/{helper_rel}`: generated Feature-owned Core Data store helper wired "
+                       f"to `MiniAppFiles` in `Integration/{name}MiniApp.swift`.")
+    if swiftdata_store:
+        changed.append(f"`Integration/{name}MiniApp.swift`: wired `MiniAppFiles.shared(context:)` directory into "
+                       f"`{name}RootView(storeDirectory:)`.")
+    if swiftdata_manual_places:
+        notes.append((
+            MANUAL,
+            f"Custom SwiftData container/configuration setups ({', '.join(swiftdata_manual_places[:5])}) were not "
+            f"rewritten automatically. Pass a Feature-owned URL from `MiniAppFiles` in `Integration/{name}MiniApp.swift`:\n"
+            f"  ```swift\n"
+            f"  let files = try MiniAppFiles.shared(context: context)\n"
+            f"  try files.prepareDirectory()\n"
+            f"  let storeURL = try files.fileURL(named: \"{name}.store\")\n"
+            f"  let config = ModelConfiguration(url: storeURL)\n"
+            f"  ```"
+        ))
+    if coredata_manual_places:
+        notes.append((
+            MANUAL,
+            f"Custom Core Data container/description setups ({', '.join(coredata_manual_places[:5])}) were left as "
+            f"written. Load the model from `Bundle.module` and point `NSPersistentStoreDescription(url:)` at "
+            f"`{name}PersistentStore.resolvedStoreDirectory()` (configured from `MiniAppFiles` in "
+            f"`Integration/{name}MiniApp.swift`)."
+        ))
+
     if root_view is None:
         template_view.write_bytes(template_text)
         notes.append((MANUAL, f"No SwiftUI App was turned into the root view; `{name}RootView.swift` shows only the "
                               "name. Make it show the app's first screen."))
+
+    # App Intents & AppShortcutsProvider wiring in Sources/<Name>Feature.
+    feature_intents, feature_packages, feature_providers = [], [], []
+    for rel_dest, text in sorted(feature_written_swift.items()):
+        info = find_app_intents_info(text)
+        for type_name, line in info["intents"]:
+            feature_intents.append((rel_dest, type_name, line))
+        for type_name, line in info["packages"]:
+            feature_packages.append((rel_dest, type_name, line))
+        for provider in info["providers"]:
+            feature_providers.append((rel_dest, *provider))
+
+    extracted_shortcut_exprs = []
+    referenced_intent_names = set()
+    provider_removals = []
+    for rel_dest, provider_name, line, start, end, expressions, detail in feature_providers:
+        if expressions:
+            extracted_shortcut_exprs.extend(expressions)
+            for expr in expressions:
+                for intent_ref in re.findall(r"\bintent\s*:\s*(?:[A-Za-z_]\w*\.)?([A-Z][A-Za-z0-9_]*)\s*\(", expr):
+                    referenced_intent_names.add(intent_ref)
+            provider_removals.append((rel_dest, provider_name, start, end))
+            changed.append(f"`{rel_dest}`: moved `{provider_name}` ({len(expressions)} shortcut(s)) to "
+                           "`Integration/AppShortcuts.swift.fragment` and declared `appShortcuts` in "
+                           "JibunKitFeature.json.")
+            for extra in detail:
+                notes.append((MANUAL, f"`{rel_dest}` ({provider_name}): {extra}."))
+        else:
+            notes.append((
+                MANUAL,
+                f"`Sources/{name}Feature/{rel_dest}:{line}` (`{provider_name}`): could not extract `AppShortcutsProvider` "
+                f"automatically ({detail}). Move its `AppShortcut(...)` expressions into "
+                f"`Integration/AppShortcuts.swift.fragment`, remove `{provider_name}`, ensure referenced `AppIntent` "
+                f"types are `public`, and add `\"appShortcuts\": {{\"source\": \"Integration/AppShortcuts.swift.fragment\", "
+                f"\"imports\": [\"{name}Feature\"]}}` to JibunKitFeature.json."
+            ))
+    for rel_dest, provider_name, start, end in sorted(provider_removals, key=lambda item: (item[0], item[2]), reverse=True):
+        current_text = feature_written_swift[rel_dest]
+        comment = (f"// {provider_name} moved to Integration/AppShortcuts.swift.fragment "
+                   "by `jibunkit-feature.py migrate`.")
+        updated_text = current_text[:start] + comment + current_text[end:]
+        feature_written_swift[rel_dest] = updated_text
+        write_file(target, rel_dest, updated_text.encode("utf-8"))
+
+    if extracted_shortcut_exprs:
+        write_file(module, "Integration/AppShortcuts.swift.fragment",
+                   ("\n\n".join(extracted_shortcut_exprs) + "\n").encode("utf-8"))
+        # Promote referenced AppIntent types to public so Integration/AppShortcuts.swift.fragment compiles.
+        promoted_all = []
+        for rel_dest, text in sorted(feature_written_swift.items()):
+            updated_text, promoted = promote_intent_types_public(text, target_names=referenced_intent_names or None)
+            if promoted:
+                feature_written_swift[rel_dest] = updated_text
+                write_file(target, rel_dest, updated_text.encode("utf-8"))
+                promoted_all.extend(promoted)
+        if promoted_all:
+            changed.append(f"Made AppIntent type(s) `public` for host App Shortcuts: {', '.join(sorted(set(promoted_all)))}.")
+            notes.append((MANUAL, "Verify that any `@Parameter` properties or `AppEntity` types referenced by "
+                                  "public App Intents are also `public` and declare stable `persistentIdentifier` values."))
+
+    app_intents_package_name = None
+    if feature_intents or extracted_shortcut_exprs:
+        if feature_packages:
+            app_intents_package_name = feature_packages[0][1]
+        else:
+            app_intents_package_name = f"{name}AppIntentsPackage"
+            pkg_file = f"{app_intents_package_name}.swift"
+            write_file(target, pkg_file, app_intents_package_source(app_intents_package_name).encode("utf-8"))
+            changed.append(f"`Sources/{name}Feature/{pkg_file}`: generated `public struct {app_intents_package_name}: "
+                           f"AppIntentsPackage` and wired `includedPackages` in `Integration/{name}MiniApp.swift`.")
+
+    # Shared Swift files compiled by both the app target and widget target -> Sources/<Name>Shared.
+    shared_spec = None
+    if shared_swift:
+        shared_dir = module / "Sources" / f"{name}Shared"
+        shared_common = posixpath.commonpath([posixpath.dirname(file) for file in shared_swift])
+        inside_shared = lambda file: file[len(shared_common) + 1:] if shared_common else file
+        for file in shared_swift:
+            write_file(shared_dir, inside_shared(file), (base / file).read_bytes())
+        shared_spec = {"swift5": source.swift5 or widget_swift5}
+        changed.append(
+            f"Extracted {len(shared_swift)} shared Swift file(s) compiled by both the app and widget targets into "
+            f"`Sources/{name}Shared` (`{name}Shared` target depended on by both `{name}Feature` and `{name}Widgets`): "
+            + ", ".join(shared_swift[:5]) + (" ..." if len(shared_swift) > 5 else "") + "."
+        )
+        notes.append((
+            MANUAL,
+            f"Shared model file(s) in `Sources/{name}Shared` ({', '.join(shared_swift[:5])}): mark types referenced "
+            f"from `{name}Feature` or `{name}Widgets` as `public` and add `import {name}Shared` where used."
+        ))
+
+    # WidgetKit extension targets -> Widgets/ directory and <Name>Widgets library product.
+    widget_spec = None
+    widget_manifest_section = None
+    if source.widget_targets:
+        widget_dir = module / "Widgets"
+        widget_common = posixpath.commonpath([posixpath.dirname(file) for file in widget_swift + widget_resources]) \
+            if (widget_swift + widget_resources) else ""
+        inside_widget = lambda file: file[len(widget_common) + 1:] if widget_common else file
+        discovered_concrete = []
+        discovered_bundle = []
+        widget_written_swift = {}
+        widget_uses_app_group = False
+        widget_live_activities = False
+        widget_complex_bundle = False
+        for file in sorted(widget_swift):
+            data = (base / file).read_bytes()
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                write_file(widget_dir, inside_widget(file), data)
+                notes.append((MANUAL, f"Widgets/{inside_widget(file)} is not UTF-8 text and was copied unchanged."))
+                continue
+            text, w_info = rewrite_widget_swift(text)
+            for stripped_name in w_info["stripped_main"]:
+                changed.append(f"`Widgets/{inside_widget(file)}`: stripped `@main` from `{stripped_name}` and made "
+                               "widget declarations `public` for host WidgetBundle composition.")
+            for w_name in w_info["concrete_widgets"]:
+                if w_name not in discovered_concrete:
+                    discovered_concrete.append(w_name)
+            for expr in w_info["bundle_widgets"]:
+                if expr not in discovered_bundle:
+                    discovered_bundle.append(expr)
+            widget_live_activities = widget_live_activities or w_info["live_activities"]
+            widget_complex_bundle = widget_complex_bundle or w_info["complex_bundle"]
+            if re.search(r'UserDefaults\s*\(\s*suiteName:|"group\.|@AppStorage\(', mask_code(text)):
+                widget_uses_app_group = True
+            text, w_rewrites, w_left = add_module_bundles(text, widget_localized)
+            for rule in sorted({rule for rule, _ in w_rewrites}):
+                lines = [str(line) for kind, line in w_rewrites if kind == rule]
+                changed.append(f"`Widgets/{inside_widget(file)}` lines {', '.join(lines)}: added `bundle: .module` "
+                               f"({rule}).")
+            for rule, line in w_left:
+                notes.append((MANUAL, f"`Widgets/{inside_widget(file)}:{line}`: a {rule} call with several arguments; "
+                                      "give it the widget package's bundle (`in: .module`)."))
+            rel_dest = inside_widget(file)
+            widget_written_swift[rel_dest] = text
+            write_file(widget_dir, rel_dest, text.encode("utf-8"))
+        # Copy widget resources.
+        w_pointers = [file for file in widget_resources if (base / file).read_bytes().startswith(LFS_POINTER)]
+        w_kernels = [file for file in widget_resources if file.endswith(".ci.metal")]
+        widget_resources = [file for file in widget_resources if file not in w_pointers and file not in w_kernels]
+        for file in widget_resources:
+            write_file(widget_dir, inside_widget(file), (base / file).read_bytes())
+        widget_resource_entries = sorted({resource_entry(inside_widget(file)) for file in widget_resources})
+        # Check for AppIntents inside Widgets/ (e.g. WidgetConfigurationIntent / ControlConfigurationIntent).
+        widget_intents_found = []
+        widget_packages_found = []
+        for rel_dest, text in sorted(widget_written_swift.items()):
+            w_intent_info = find_app_intents_info(text)
+            widget_intents_found.extend(w_intent_info["intents"])
+            widget_packages_found.extend(w_intent_info["packages"])
+        widget_sources_globs = []
+        if widget_intents_found:
+            w_pkg_name = widget_packages_found[0][0] if widget_packages_found else f"{name}WidgetsAppIntentsPackage"
+            if not widget_packages_found:
+                write_file(widget_dir, f"{w_pkg_name}.swift", app_intents_package_source(w_pkg_name).encode("utf-8"))
+                changed.append(f"`Widgets/{w_pkg_name}.swift`: generated `public struct {w_pkg_name}: AppIntentsPackage` "
+                               "for widget App Intents.")
+            write_file(module, f"WidgetIntegration/{name}WidgetAppIntentsPackage.swift",
+                       widget_intents_integration_source(name, w_pkg_name).encode("utf-8"))
+            widget_sources_globs = ["WidgetIntegration/**"]
+            changed.append(f"`WidgetIntegration/{name}WidgetAppIntentsPackage.swift`: wired `{w_pkg_name}` into the "
+                           "host widget extension's `includedPackages`.")
+        # Choose widget expressions for JibunKitFeature.json `widget.widgets`.
+        concrete_exprs = [f"{w_name}()" for w_name in discovered_concrete]
+        widget_expressions = [expr for expr in discovered_bundle if EXPRESSION_PATTERN.fullmatch(expr)]
+        for expr in concrete_exprs:
+            if expr not in widget_expressions and EXPRESSION_PATTERN.fullmatch(expr):
+                widget_expressions.append(expr)
+        widget_spec = {
+            "products": widget_products,
+            "resources": widget_resource_entries,
+            "swift5": widget_swift5,
+        }
+        widget_manifest_section = copy_plist_and_entitlements(
+            widget_plist, widget_entitlements, base, widget_info_strings,
+            root_view_rewritten=False, section_label="widget", notes=notes, changed=changed,
+        )
+        widget_manifest_section["products"] = [f"{name}Widgets"]
+        if widget_sources_globs:
+            widget_manifest_section["sources"] = widget_sources_globs
+        if widget_expressions:
+            widget_manifest_section["widgets"] = widget_expressions
+        else:
+            notes.append((MANUAL, f"No `Widget` or `ControlWidget` structs were found in `Widgets/`; add widget "
+                                  "expressions under `widget.widgets` in JibunKitFeature.json."))
+        target_names = ", ".join(wt.name for wt in source.widget_targets)
+        changed.append(
+            f"Migrated WidgetKit extension target(s) ({target_names}) into `Widgets/` as a separate `{name}Widgets` "
+            f"library product ({len(widget_swift)} Swift file(s), {len(widget_resources)} resource file(s))"
+            + (f", wired `widget.widgets`: {', '.join(widget_expressions)}." if widget_expressions else ".")
+        )
+        if widget_uses_app_group or "com.apple.security.application-groups" in widget_entitlements:
+            notes.append((
+                MANUAL,
+                "Widget App Group / `UserDefaults(suiteName:)` namespace: replace hardcoded App Group IDs with "
+                "`MiniAppStorage.sharedDefaults()`, prefix shared keys with `MiniAppContext.storageKey(_:)`, and "
+                "check `MiniAppManagement.savedStatus(for:defaults:)` in the widget timeline provider. See "
+                "docs/guides/package-static-widgets.md"
+            ))
+        if widget_live_activities or widget_complex_bundle:
+            notes.append((
+                MANUAL,
+                "The widget bundle includes conditional compilation or Live Activities (`ActivityConfiguration`); "
+                "review `Widgets/` and `widget.widgets` in JibunKitFeature.json."
+            ))
+        if widget_other_code:
+            notes.append((MANUAL, f"Widget Objective-C, C or C++ files were not copied ({', '.join(widget_other_code[:5])})."))
+
     pointers = [file for file in resources if (base / file).read_bytes().startswith(LFS_POINTER)]
     # Core Image kernels need the -fcikernel compiler flag, which a package cannot set.
     kernels = [file for file in resources if file.endswith(".ci.metal")]
@@ -2350,56 +3560,38 @@ def migrate_files(root, module, name, feature_id, base, names, source):
         notes.append((MANUAL, f"Objective-C, C or C++ files were not copied ({', '.join(other_code[:5])}"
                               f"{' ...' if len(other_code) > 5 else ''}); a Swift package target holds one language. "
                               "Put them in a target of their own, or rewrite them in Swift."))
-    (module / "Package.swift").write_bytes(package_manifest(name, source, entries, localized).encode("utf-8"))
+    (module / "Package.swift").write_bytes(
+        package_manifest(name, source, entries, localized or widget_localized,
+                         widget_spec=widget_spec, shared_spec=shared_spec).encode("utf-8")
+    )
     if source.dependencies:
         changed.append(f"Package.swift depends on the app's Swift packages: {', '.join(source.dependencies)}.")
     if source.swift5:
         changed.append("Package.swift compiles the code in the Swift 5 language mode, as the app did.")
     manifest = {"schema": 1, "id": feature_id, "draft": True, "products": [f"{name}Feature"],
                 "sources": ["Integration/**"], "definitions": [f"{name}MiniApp.definition"]}
-    app, copied, skipped = {}, [], []
-    for key, value in sorted(source.plist.items()):
-        if key in HOST_PLIST_KEYS or key.startswith(HOST_PLIST_PREFIXES) or key.endswith("_Generation") \
-                or value in ("", None) or key in HOST_IDENTITY_KEYS:
-            continue
-        if key in MANUAL_PLIST_KEYS:
-            if key != "UIUserInterfaceStyle" or root_view is None:
-                skipped.append(key)
-            continue
-        value = plist_copy(value)
-        if value is None:
-            skipped.append(key)
-        else:
-            app.setdefault("infoPlist", {})[key] = value
-            copied.append(key)
-    entitlements = []
-    for key, value in sorted(source.entitlements.items()):
-        if key in FREE_SIGNING_ENTITLEMENTS:
-            notes.append((MANUAL, f"The entitlement {key} ({FREE_SIGNING_ENTITLEMENTS[key]}) was not copied: it "
-                                  "usually needs a paid Apple Developer Program membership. Add it under "
-                                  "`app.entitlements` if your signing supports it."))
-        elif key in SIGNING_ENTITLEMENTS or key.startswith("com.apple.security."):
-            continue
-        elif plist_copy(value) is not None:
-            app.setdefault("entitlements", {})[key] = plist_copy(value)
-            entitlements.append(key)
-    localized_plist = localized_info_plist(base, info_strings)
-    if localized_plist:
-        app["localizedInfoPlist"] = localized_plist
-        changed.append(f"Localized Info.plist text ({', '.join(sorted(localized_plist))}) is under "
-                       "`app.localizedInfoPlist` in JibunKitFeature.json.")
+    app = copy_plist_and_entitlements(
+        source.plist, source.entitlements, base, info_strings,
+        root_view_rewritten=root_view is not None, section_label="app", notes=notes, changed=changed,
+    )
     if app:
         manifest["app"] = app
-    if copied:
-        changed.append(f"Info.plist keys are under `app.infoPlist` in JibunKitFeature.json: {', '.join(copied)}.")
-    if entitlements:
-        changed.append(f"Entitlements are under `app.entitlements` in JibunKitFeature.json: {', '.join(entitlements)}.")
-    if skipped:
-        notes.append((MANUAL, f"Info.plist keys that were not copied: {', '.join(skipped)}. `inspect` explains each "
-                              "one; move what the Feature needs by hand."))
+    if widget_manifest_section:
+        manifest["widget"] = widget_manifest_section
+    if extracted_shortcut_exprs:
+        manifest["appShortcuts"] = {
+            "source": "Integration/AppShortcuts.swift.fragment",
+            "imports": [f"{name}Feature"],
+        }
     (module / MANIFEST).write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     (module / "Integration" / f"{name}MiniApp.swift").write_bytes(
-        integration_source(name, feature_id, source.title).encode("utf-8"))
+        integration_source(
+            name, feature_id, source.title,
+            swiftdata_store=swiftdata_store,
+            coredata_store=coredata_store,
+            app_intents_package=app_intents_package_name,
+        ).encode("utf-8")
+    )
     load(module)
     after = inspect_directory(module)
     remaining = []

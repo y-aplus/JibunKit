@@ -467,6 +467,480 @@ class MigrateTests(unittest.TestCase):
         self.assertIn('title: "Play Time"', (module / 'Integration/PlayMiniApp.swift').read_text(encoding='utf-8'))
         self.assertIn(".futureThing", (module / 'MIGRATION.md').read_text(encoding='utf-8'))
 
+    def testSwiftDataRootViewAndCustomConfigMigration(self):
+        repo = Path(self.temporary.name) / 'swiftdata_app'
+        write(repo, 'SDApp.xcodeproj/project.pbxproj', r'''{ objects = {
+            R = {isa = PBXProject; buildConfigurationList = L; mainGroup = G; targets = (T); };
+            G = {isa = PBXGroup; children = (F, ); sourceTree = "<group>"; };
+            F = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+            L = {isa = XCConfigurationList; buildConfigurations = (C); };
+            C = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; }; };
+            T = {isa = PBXNativeTarget; name = SDApp; productType = "com.apple.product-type.application";
+                 buildConfigurationList = L; fileSystemSynchronizedGroups = (F, ); };
+        }; rootObject = R; }''')
+        write(repo, 'App/SDApp.swift', '''import SwiftUI
+import SwiftData
+
+@Model
+final class Item {
+    var title: String
+    init(title: String) { self.title = title }
+}
+
+@main
+struct SDApp: App {
+    init() { prepare() }
+
+    var body: some Scene {
+        WindowGroup {
+            Text("Items")
+        }
+        .modelContainer(for: [Item.self])
+    }
+}
+''')
+        write(repo, 'App/CustomStore.swift', '''import SwiftData
+
+func makeCustomConfig() -> ModelConfiguration {
+    ModelConfiguration("Secondary")
+}
+''')
+        git(repo, 'init', '-q')
+        git(repo, 'add', '-A')
+        git(repo, 'commit', '-q', '-m', 'swiftdata')
+        status, _, err = self.run_main('migrate', str(repo), '--name', 'Journal')
+        self.assertEqual(status, 0, err)
+        module = self.root / 'Modules/Journal'
+        app_swift = (module / 'Sources/JournalFeature/SDApp.swift').read_text(encoding='utf-8')
+        self.assertIn('public init(storeDirectory: URL? = nil)', app_swift)
+        self.assertIn('self.migratedModelContainer = Self.makeMigratedModelContainer(storeDirectory: storeDirectory)', app_swift)
+        self.assertIn('prepare()', app_swift)
+        self.assertIn('let schema = Schema([Item.self])', app_swift)
+        self.assertIn('ModelConfiguration(schema: schema, url: directory.appendingPathComponent("Journal.store"))', app_swift)
+        self.assertIn('ModelContainer(for: schema, configurations: [configuration])', app_swift)
+        self.assertIn('// jibunkit: allow documents-directory', app_swift)
+        self.assertNotIn('.modelContainer(for:', app_swift)
+        integration = (module / 'Integration/JournalMiniApp.swift').read_text(encoding='utf-8')
+        self.assertIn('MiniAppFiles.shared(context: MiniAppContext(id: id))', integration)
+        self.assertIn('try files.prepareDirectory()', integration)
+        self.assertIn('JournalRootView(storeDirectory: directory)', integration)
+        report = (module / 'MIGRATION.md').read_text(encoding='utf-8')
+        self.assertIn('rewrote `.modelContainer(for:)`', report)
+        self.assertIn('Custom SwiftData container/configuration setups', report)
+        self.assertIn('let config = ModelConfiguration(url: storeURL)', report)
+        # Standalone fallback is allowed; check passes cleanly and draft can connect.
+        status, _, err = self.run_main('connect', 'Journal')
+        self.assertEqual(status, 0, err)
+
+    def testCoreDataPreservesModelBundlesAndWiresPersistentStore(self):
+        repo = Path(self.temporary.name) / 'coredata_app'
+        write(repo, 'CDApp.xcodeproj/project.pbxproj', r'''{ objects = {
+            R = {isa = PBXProject; buildConfigurationList = L; mainGroup = G; targets = (T); };
+            G = {isa = PBXGroup; children = (SRC, ); sourceTree = "<group>"; };
+            SRC = {isa = PBXGroup; children = (A, P, M, D, MOM, MAP, ); path = CDApp; sourceTree = "<group>"; };
+            A = {isa = PBXFileReference; path = CDApp.swift; sourceTree = "<group>"; };
+            P = {isa = PBXFileReference; path = Persistence.swift; sourceTree = "<group>"; };
+            M = {isa = PBXFileReference; path = CustomPersistence.swift; sourceTree = "<group>"; };
+            D = {isa = XCVersionGroup; path = Notes.xcdatamodeld; children = (DV, ); sourceTree = "<group>"; };
+            DV = {isa = PBXFileReference; path = Notes.xcdatamodel; sourceTree = "<group>"; };
+            MOM = {isa = PBXFileReference; path = Legacy.momd; sourceTree = "<group>"; };
+            MAP = {isa = PBXFileReference; path = Migration.mappingmodel; sourceTree = "<group>"; };
+            L = {isa = XCConfigurationList; buildConfigurations = (C); };
+            C = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; }; };
+            T = {isa = PBXNativeTarget; name = CDApp; productType = "com.apple.product-type.application";
+                 buildConfigurationList = L; buildPhases = (S, RES); };
+            S = {isa = PBXSourcesBuildPhase; files = (BA, BP, BM, BD); };
+            RES = {isa = PBXResourcesBuildPhase; files = (BMOM, BMAP); };
+            BA = {isa = PBXBuildFile; fileRef = A; };
+            BP = {isa = PBXBuildFile; fileRef = P; };
+            BM = {isa = PBXBuildFile; fileRef = M; };
+            BD = {isa = PBXBuildFile; fileRef = D; };
+            BMOM = {isa = PBXBuildFile; fileRef = MOM; };
+            BMAP = {isa = PBXBuildFile; fileRef = MAP; };
+        }; rootObject = R; }''')
+        write(repo, 'CDApp/CDApp.swift', 'import SwiftUI\n@main struct CDApp: App { var body: some Scene { WindowGroup { Text("CD") } } }\n')
+        write(repo, 'CDApp/Persistence.swift', '''import CoreData
+
+final class PersistenceController {
+    let container: NSPersistentContainer
+    init() {
+        container = NSPersistentContainer(name: "Notes")
+        container.loadPersistentStores { _, _ in }
+    }
+}
+''')
+        write(repo, 'CDApp/CustomPersistence.swift', '''import CoreData
+
+func makeCustom() -> NSPersistentContainer {
+    let container = NSPersistentContainer(name: "Notes")
+    container.persistentStoreDescriptions = [NSPersistentStoreDescription()]
+    return container
+}
+''')
+        write(repo, 'CDApp/Notes.xcdatamodeld/Notes.xcdatamodel/contents', '<model/>')
+        write(repo, 'CDApp/Legacy.momd/VersionInfo.plist', '<plist/>')
+        write(repo, 'CDApp/Migration.mappingmodel/xcmapping.xml', '<mapping/>')
+        git(repo, 'init', '-q')
+        git(repo, 'add', '-A')
+        git(repo, 'commit', '-q', '-m', 'coredata')
+        status, _, err = self.run_main('migrate', str(repo), '--name', 'Ledger')
+        self.assertEqual(status, 0, err)
+        module = self.root / 'Modules/Ledger'
+        self.assertTrue((module / 'Sources/LedgerFeature/Notes.xcdatamodeld/Notes.xcdatamodel/contents').is_file())
+        self.assertTrue((module / 'Sources/LedgerFeature/Legacy.momd/VersionInfo.plist').is_file())
+        self.assertTrue((module / 'Sources/LedgerFeature/Migration.mappingmodel/xcmapping.xml').is_file())
+        package = (module / 'Package.swift').read_text(encoding='utf-8')
+        self.assertIn('.process("Notes.xcdatamodeld"),', package)
+        self.assertIn('.copy("Legacy.momd"),', package)
+        self.assertIn('.copy("Migration.mappingmodel"),', package)
+        helper_swift = (module / 'Sources/LedgerFeature/LedgerPersistentStore.swift').read_text(encoding='utf-8')
+        self.assertIn('public enum LedgerPersistentStore', helper_swift)
+        self.assertIn('Bundle.module.url(forResource: name, withExtension: "momd")', helper_swift)
+        self.assertIn('NSPersistentStoreDescription(url: directory.appendingPathComponent("\\(name).sqlite"))', helper_swift)
+        persistence = (module / 'Sources/LedgerFeature/Persistence.swift').read_text(encoding='utf-8')
+        self.assertIn('LedgerPersistentStore.makeContainer(name: "Notes")', persistence)
+        custom = (module / 'Sources/LedgerFeature/CustomPersistence.swift').read_text(encoding='utf-8')
+        self.assertIn('NSPersistentContainer(name: "Notes")', custom)
+        integration = (module / 'Integration/LedgerMiniApp.swift').read_text(encoding='utf-8')
+        self.assertIn('LedgerPersistentStore.configure(storeDirectory: files.directoryURL)', integration)
+        report = (module / 'MIGRATION.md').read_text(encoding='utf-8')
+        self.assertIn('Custom Core Data container/description setups', report)
+        self.assertIn('LedgerPersistentStore.resolvedStoreDirectory()', report)
+        status, _, err = self.run_main('connect', 'Ledger')
+        self.assertEqual(status, 0, err)
+
+    def testWidgetKitExtensionSplitsIntoSeparateWidgetsProductAndSharedTarget(self):
+        repo = Path(self.temporary.name) / 'widget_app'
+        write(repo, 'WApp.xcodeproj/project.pbxproj', r'''{ objects = {
+            R = {isa = PBXProject; buildConfigurationList = L; mainGroup = G; targets = (TAPP, TWIDGET, TKEY, ); };
+            G = {isa = PBXGroup; children = (APPG, SHG, WG, KG, ); sourceTree = "<group>"; };
+            APPG = {isa = PBXGroup; children = (FAPP, ); path = App; sourceTree = "<group>"; };
+            SHG = {isa = PBXGroup; children = (FSHARED, ); path = Shared; sourceTree = "<group>"; };
+            WG = {isa = PBXGroup; children = (FWBUNDLE, FWWIDGET, FWASSETS, ); path = Widgets; sourceTree = "<group>"; };
+            KG = {isa = PBXGroup; children = (FK, ); path = Keys; sourceTree = "<group>"; };
+            FAPP = {isa = PBXFileReference; path = WApp.swift; sourceTree = "<group>"; };
+            FSHARED = {isa = PBXFileReference; path = ItemSnapshot.swift; sourceTree = "<group>"; };
+            FWBUNDLE = {isa = PBXFileReference; path = WWidgetBundle.swift; sourceTree = "<group>"; };
+            FWWIDGET = {isa = PBXFileReference; path = SummaryWidget.swift; sourceTree = "<group>"; };
+            FWASSETS = {isa = PBXFileReference; path = WidgetAssets.xcassets; sourceTree = "<group>"; };
+            FK = {isa = PBXFileReference; path = Keyboard.swift; sourceTree = "<group>"; };
+            L = {isa = XCConfigurationList; buildConfigurations = (C); };
+            C = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; }; };
+            WL = {isa = XCConfigurationList; buildConfigurations = (WC); };
+            WC = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; INFOPLIST_FILE = Widgets/Info.plist; }; };
+            KL = {isa = XCConfigurationList; buildConfigurations = (KC); };
+            KC = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; INFOPLIST_FILE = Keys/Info.plist; }; };
+            TAPP = {isa = PBXNativeTarget; name = WApp; productType = "com.apple.product-type.application";
+                    buildConfigurationList = L; buildPhases = (SAPP); };
+            SAPP = {isa = PBXSourcesBuildPhase; files = (BFAPP, BFSHARED_A); };
+            TWIDGET = {isa = PBXNativeTarget; name = WAppWidgets; productType = "com.apple.product-type.app-extension";
+                       buildConfigurationList = WL; buildPhases = (SWIDGET, RWIDGET); };
+            SWIDGET = {isa = PBXSourcesBuildPhase; files = (BFWBUNDLE, BFWWIDGET, BFSHARED_W); };
+            RWIDGET = {isa = PBXResourcesBuildPhase; files = (BFWASSETS); };
+            TKEY = {isa = PBXNativeTarget; name = WKeys; productType = "com.apple.product-type.app-extension";
+                    buildConfigurationList = KL; buildPhases = (SKEY); };
+            SKEY = {isa = PBXSourcesBuildPhase; files = (BFK); };
+            BFAPP = {isa = PBXBuildFile; fileRef = FAPP; };
+            BFSHARED_A = {isa = PBXBuildFile; fileRef = FSHARED; };
+            BFSHARED_W = {isa = PBXBuildFile; fileRef = FSHARED; };
+            BFWBUNDLE = {isa = PBXBuildFile; fileRef = FWBUNDLE; };
+            BFWWIDGET = {isa = PBXBuildFile; fileRef = FWWIDGET; };
+            BFWASSETS = {isa = PBXBuildFile; fileRef = FWASSETS; };
+            BFK = {isa = PBXBuildFile; fileRef = FK; };
+        }; rootObject = R; }''')
+        write(repo, 'App/WApp.swift', 'import SwiftUI\n@main struct WApp: App { var body: some Scene { WindowGroup { Text("W") } } }\n')
+        write(repo, 'Shared/ItemSnapshot.swift', 'struct ItemSnapshot: Codable { let count: Int }\n')
+        write(repo, 'Widgets/Info.plist', plistlib.dumps(
+            {'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'}}))
+        write(repo, 'Widgets/WWidgetBundle.swift', '''import SwiftUI
+import WidgetKit
+
+@main
+struct WWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        SummaryWidget()
+        QuickControl()
+    }
+}
+''')
+        write(repo, 'Widgets/SummaryWidget.swift', '''import AppIntents
+import SwiftUI
+import WidgetKit
+
+struct SelectSummaryIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Select Summary"
+}
+
+struct SummaryWidget: Widget {
+    let kind = "com.example.summary"
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: Provider()) { _ in
+            let _ = UserDefaults(suiteName: "group.demo")
+            Image("badge")
+        }
+    }
+}
+
+struct QuickControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.example.quick") {
+            ControlWidgetButton(action: SelectSummaryIntent()) { Label("Go", systemImage: "bolt") }
+        }
+    }
+}
+''')
+        write(repo, 'Widgets/WidgetAssets.xcassets/Contents.json', '{}')
+        write(repo, 'Keys/Info.plist', plistlib.dumps(
+            {'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.keyboard-service'}}))
+        write(repo, 'Keys/Keyboard.swift', 'struct Keyboard {}\n')
+        git(repo, 'init', '-q')
+        git(repo, 'add', '-A')
+        git(repo, 'commit', '-q', '-m', 'widgets')
+        status, _, err = self.run_main('migrate', str(repo), '--name', 'Pulse')
+        self.assertEqual(status, 0, err)
+        module = self.root / 'Modules/Pulse'
+        # Shared model extracted without duplication.
+        self.assertTrue((module / 'Sources/PulseShared/ItemSnapshot.swift').is_file())
+        self.assertFalse((module / 'Sources/PulseFeature/ItemSnapshot.swift').exists())
+        self.assertFalse((module / 'Widgets/ItemSnapshot.swift').exists())
+        # Widget sources copied into Widgets/ with @main stripped and public visibility.
+        bundle_swift = (module / 'Widgets/WWidgetBundle.swift').read_text(encoding='utf-8')
+        self.assertNotIn('@main', bundle_swift)
+        self.assertIn('public struct WWidgetBundle: WidgetBundle', bundle_swift)
+        self.assertIn('public init() {}', bundle_swift)
+        self.assertIn('public var body: some Widget', bundle_swift)
+        widget_swift = (module / 'Widgets/SummaryWidget.swift').read_text(encoding='utf-8')
+        self.assertIn('public struct SummaryWidget: Widget', widget_swift)
+        self.assertIn('public struct QuickControl: ControlWidget', widget_swift)
+        self.assertIn('Image("badge", bundle: .module)', widget_swift)
+        self.assertTrue((module / 'Widgets/PulseWidgetsAppIntentsPackage.swift').is_file())
+        self.assertTrue((module / 'WidgetIntegration/PulseWidgetAppIntentsPackage.swift').is_file())
+        # Package.swift declares separate PulseWidgets product & target, plus PulseShared.
+        package = (module / 'Package.swift').read_text(encoding='utf-8')
+        self.assertIn('.library(name: "PulseFeature", targets: ["PulseFeature"]),', package)
+        self.assertIn('.library(name: "PulseWidgets", targets: ["PulseWidgets"]),', package)
+        self.assertIn('name: "PulseShared"', package)
+        self.assertIn('name: "PulseWidgets"', package)
+        self.assertIn('path: "Widgets"', package)
+        self.assertIn('.process("WidgetAssets.xcassets"),', package)
+        # JibunKitFeature.json wires widget product, sources, and widget expressions.
+        manifest = json.loads((module / 'JibunKitFeature.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['widget'], {
+            'products': ['PulseWidgets'],
+            'sources': ['WidgetIntegration/**'],
+            'widgets': ['SummaryWidget()', 'QuickControl()'],
+        })
+        # MIGRATION.md reports migration, App Group guidance, and omits WAppWidgets from "Not brought".
+        report = (module / 'MIGRATION.md').read_text(encoding='utf-8')
+        self.assertIn('Migrated WidgetKit extension target(s) (WAppWidgets)', report)
+        self.assertIn('MiniAppStorage.sharedDefaults()', report)
+        self.assertIn('Sources/PulseShared', report)
+        not_brought = report.split('## Not brought from the app', 1)[1]
+        self.assertIn('WKeys', not_brought)
+        self.assertNotIn('WAppWidgets', not_brought)
+        # Replace hardcoded App Group literal and verify connect + sync generate valid ModuleFeatures.swift.
+        (module / 'Widgets/SummaryWidget.swift').write_text(
+            widget_swift.replace('UserDefaults(suiteName: "group.demo")', 'try? MiniAppStorage.sharedDefaults()'),
+            encoding='utf-8',
+        )
+        status, _, err = self.run_main('connect', 'Pulse')
+        self.assertEqual(status, 0, err)
+        helper = (self.root / MODULE.HELPER).read_text(encoding='utf-8')
+        self.assertIn('widgetProducts: ["PulseWidgets"]', helper)
+        self.assertIn('widgetSources: ["WidgetIntegration/**"]', helper)
+        self.assertIn('widgets: ["SummaryWidget()", "QuickControl()"]', helper)
+
+    def testAppIntentsAndAppShortcutsMigrationAndValidation(self):
+        repo = Path(self.temporary.name) / 'intents_app'
+        write(repo, 'IApp.xcodeproj/project.pbxproj', r'''{ objects = {
+            R = {isa = PBXProject; buildConfigurationList = L; mainGroup = G; targets = (T); };
+            G = {isa = PBXGroup; children = (F, ); sourceTree = "<group>"; };
+            F = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+            L = {isa = XCConfigurationList; buildConfigurations = (C); };
+            C = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; }; };
+            T = {isa = PBXNativeTarget; name = IApp; productType = "com.apple.product-type.application";
+                 buildConfigurationList = L; fileSystemSynchronizedGroups = (F, ); };
+        }; rootObject = R; }''')
+        write(repo, 'App/IApp.swift', 'import SwiftUI\n@main struct IApp: App { var body: some Scene { WindowGroup { Text("I") } } }\n')
+        write(repo, 'App/Intents.swift', '''import AppIntents
+
+struct AddTodoIntent: AppIntent {
+    static var title: LocalizedStringResource = "Add Todo"
+    @Parameter(title: "Text") var text: String
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct TodoShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: AddTodoIntent(),
+            phrases: ["Add a todo in \\(.applicationName)"],
+            shortTitle: "Add Todo",
+            systemImageName: "checkmark"
+        )
+    }
+}
+''')
+        git(repo, 'init', '-q')
+        git(repo, 'add', '-A')
+        git(repo, 'commit', '-q', '-m', 'intents')
+        status, _, err = self.run_main('migrate', str(repo), '--name', 'Todos')
+        self.assertEqual(status, 0, err)
+        module = self.root / 'Modules/Todos'
+        pkg_swift = (module / 'Sources/TodosFeature/TodosAppIntentsPackage.swift').read_text(encoding='utf-8')
+        self.assertIn('public struct TodosAppIntentsPackage: AppIntentsPackage', pkg_swift)
+        self.assertIn('public init() {}', pkg_swift)
+        integration = (module / 'Integration/TodosMiniApp.swift').read_text(encoding='utf-8')
+        self.assertIn('struct TodosHostAppIntentsPackage: AppIntentsPackage', integration)
+        self.assertIn('[TodosAppIntentsPackage.self]', integration)
+        intents_swift = (module / 'Sources/TodosFeature/Intents.swift').read_text(encoding='utf-8')
+        self.assertIn('public struct AddTodoIntent: AppIntent', intents_swift)
+        self.assertIn('public static var title:', intents_swift)
+        self.assertIn('public init() {}', intents_swift)
+        self.assertIn('public func perform()', intents_swift)
+        self.assertNotIn('struct TodoShortcuts: AppShortcutsProvider', intents_swift)
+        fragment = (module / 'Integration/AppShortcuts.swift.fragment').read_text(encoding='utf-8')
+        self.assertIn('AppShortcut(', fragment)
+        self.assertIn('intent: AddTodoIntent()', fragment)
+        manifest = json.loads((module / 'JibunKitFeature.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['appShortcuts'], {
+            'source': 'Integration/AppShortcuts.swift.fragment',
+            'imports': ['TodosFeature'],
+        })
+        status, _, err = self.run_main('connect', 'Todos')
+        self.assertEqual(status, 0, err)
+        helper = (self.root / MODULE.HELPER).read_text(encoding='utf-8')
+        self.assertIn('FeatureAppShortcuts(owner: "todos", imports: ["TodosFeature"], '
+                      'sourceFile: "Modules/Todos/Integration/AppShortcuts.swift.fragment")', helper)
+
+        # Complex AppShortcutsProvider stays untouched and is documented in MIGRATION.md.
+        complex_repo = Path(self.temporary.name) / 'complex_intents_app'
+        write(complex_repo, 'CApp.xcodeproj/project.pbxproj',
+              (repo / 'IApp.xcodeproj/project.pbxproj').read_text(encoding='utf-8').replace('IApp', 'CApp'))
+        write(complex_repo, 'App/CApp.swift', 'import SwiftUI\n@main struct CApp: App { var body: some Scene { WindowGroup { Text("C") } } }\n')
+        write(complex_repo, 'App/ComplexShortcuts.swift', '''import AppIntents
+
+struct RunIntent: AppIntent {
+    static var title: LocalizedStringResource = "Run"
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct ComplexShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        if Bool.random() {
+            return [AppShortcut(intent: RunIntent(), phrases: ["Run \\(.applicationName)"],
+                                shortTitle: "Run", systemImageName: "play")]
+        }
+        return []
+    }
+}
+''')
+        git(complex_repo, 'init', '-q')
+        git(complex_repo, 'add', '-A')
+        git(complex_repo, 'commit', '-q', '-m', 'complex')
+        status, _, err = self.run_main('migrate', str(complex_repo), '--name', 'Runner')
+        self.assertEqual(status, 0, err)
+        runner = self.root / 'Modules/Runner'
+        self.assertFalse((runner / 'Integration/AppShortcuts.swift.fragment').exists())
+        runner_manifest = json.loads((runner / 'JibunKitFeature.json').read_text(encoding='utf-8'))
+        self.assertNotIn('appShortcuts', runner_manifest)
+        self.assertTrue((runner / 'Sources/RunnerFeature/RunnerAppIntentsPackage.swift').is_file())
+        runner_report = (runner / 'MIGRATION.md').read_text(encoding='utf-8')
+        self.assertIn('could not extract `AppShortcutsProvider` automatically', runner_report)
+        self.assertIn('Integration/AppShortcuts.swift.fragment', runner_report)
+
+    def testSingleWidgetAndArrayReturnShortcutsProviderEdgeCases(self):
+        # Single @main Widget without a WidgetBundle, and inMemory: true SwiftData left untouched.
+        widget_repo = Path(self.temporary.name) / 'single_widget'
+        write(widget_repo, 'Single.xcodeproj/project.pbxproj', r'''{ objects = {
+            R = {isa = PBXProject; buildConfigurationList = L; mainGroup = G; targets = (TAPP, TW); };
+            G = {isa = PBXGroup; children = (AG, WG); sourceTree = "<group>"; };
+            AG = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+            WG = {isa = PBXFileSystemSynchronizedRootGroup; path = Widget; sourceTree = "<group>"; };
+            L = {isa = XCConfigurationList; buildConfigurations = (C); };
+            C = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; }; };
+            WL = {isa = XCConfigurationList; buildConfigurations = (WC); };
+            WC = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; SWIFT_VERSION = 6.0; INFOPLIST_FILE = Widget/Info.plist; }; };
+            TAPP = {isa = PBXNativeTarget; name = Single; productType = "com.apple.product-type.application";
+                    buildConfigurationList = L; fileSystemSynchronizedGroups = (AG, ); };
+            TW = {isa = PBXNativeTarget; name = SingleWidget; productType = "com.apple.product-type.app-extension";
+                  buildConfigurationList = WL; fileSystemSynchronizedGroups = (WG, ); };
+        }; rootObject = R; }''')
+        write(widget_repo, 'App/SingleApp.swift', '''import SwiftUI
+import SwiftData
+
+@main
+struct SingleApp: App {
+    var body: some Scene {
+        WindowGroup { Text("Hi") }
+            .modelContainer(for: Item.self, inMemory: true)
+    }
+}
+''')
+        write(widget_repo, 'App/Shortcuts.swift', '''import AppIntents
+
+struct FirstIntent: AppIntent {
+    static var title: LocalizedStringResource = "First"
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct SecondIntent: AppIntent {
+    static var title: LocalizedStringResource = "Second"
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct ArrayShortcuts: AppShortcutsProvider {
+    static var shortcutTileColor: ShortcutTileColor = .blue
+    static var appShortcuts: [AppShortcut] {
+        return [
+            AppShortcut(intent: FirstIntent(), phrases: ["First \\(.applicationName)"],
+                        shortTitle: "First", systemImageName: "1.circle"),
+            AppShortcut(intent: SecondIntent(), phrases: ["Second \\(.applicationName)"],
+                        shortTitle: "Second", systemImageName: "2.circle"),
+        ]
+    }
+}
+''')
+        write(widget_repo, 'Widget/Info.plist', plistlib.dumps(
+            {'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'}}))
+        write(widget_repo, 'Widget/GlanceWidget.swift', '''import SwiftUI
+import WidgetKit
+
+@main
+struct GlanceWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "com.example.glance", provider: Provider()) { _ in Text("G") }
+    }
+}
+''')
+        git(widget_repo, 'init', '-q')
+        git(widget_repo, 'add', '-A')
+        git(widget_repo, 'commit', '-q', '-m', 'single')
+        status, _, err = self.run_main('migrate', str(widget_repo), '--name', 'Glance')
+        self.assertEqual(status, 0, err)
+        module = self.root / 'Modules/Glance'
+        # inMemory: true was NOT rewritten into a disk store.
+        app_swift = (module / 'Sources/GlanceFeature/SingleApp.swift').read_text(encoding='utf-8')
+        self.assertIn('.modelContainer(for: Item.self, inMemory: true)', app_swift)
+        self.assertNotIn('storeDirectory:', app_swift)
+        # Single @main Widget had @main stripped, made public, and wired into JibunKitFeature.json.
+        w_swift = (module / 'Widgets/GlanceWidget.swift').read_text(encoding='utf-8')
+        self.assertNotIn('@main', w_swift)
+        self.assertIn('public struct GlanceWidget: Widget', w_swift)
+        self.assertIn('public init() {}', w_swift)
+        self.assertIn('public var body: some WidgetConfiguration', w_swift)
+        manifest = json.loads((module / 'JibunKitFeature.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['widget'], {'products': ['GlanceWidgets'], 'widgets': ['GlanceWidget()']})
+        # Array-return AppShortcutsProvider extracted both shortcuts and noted shortcutTileColor.
+        fragment = (module / 'Integration/AppShortcuts.swift.fragment').read_text(encoding='utf-8')
+        self.assertIn('intent: FirstIntent()', fragment)
+        self.assertIn('intent: SecondIntent()', fragment)
+        self.assertNotIn('return [', fragment)
+        report = (module / 'MIGRATION.md').read_text(encoding='utf-8')
+        self.assertIn('shortcutTileColor', report)
+        status, _, err = self.run_main('connect', 'Glance')
+        self.assertEqual(status, 0, err)
+
 
 if __name__ == '__main__':
     unittest.main()

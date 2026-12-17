@@ -231,6 +231,92 @@ class DispatchWorkerTests(unittest.TestCase):
         self.assertIn("Need requestLocation", result["agy_command"][-1])
         mock_claim.assert_not_called()
 
+    QUEUE = {
+        "count": 1,
+        "label": "auto:ready",
+        "repo": "y-aplus/JibunKit",
+        "issues": [{"number": 20, "title": "Location", "labels": [], "url": "https://example/20"}],
+    }
+    DETAILS = {"number": 20, "title": "Location", "url": "https://example/20", "body": "Fix it", "comments": []}
+
+    def _auto_next(self, worktree_root, **patches):
+        with patch.object(dispatcher, "check_queue", return_value=self.QUEUE), \
+             patch.object(dispatcher, "fetch_issue_details", return_value=self.DETAILS):
+            return dispatcher.auto_next("y-aplus/JibunKit", worktree_root=worktree_root)
+
+    def test_auto_next_without_agy_leaves_issue_unclaimed(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(dispatcher.shutil, "which", return_value=None), \
+             patch.object(dispatcher, "ensure_worktree") as mock_worktree, \
+             patch.object(dispatcher, "claim_issue") as mock_claim:
+            with self.assertRaisesRegex(dispatcher.DispatchError, "agy"):
+                self._auto_next(Path(tmp))
+        mock_worktree.assert_not_called()
+        mock_claim.assert_not_called()
+
+    def test_auto_next_worktree_failure_leaves_issue_unclaimed(self):
+        failure = dispatcher.DispatchError("Failed to create worktree")
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(dispatcher.shutil, "which", return_value="/usr/bin/agy"), \
+             patch.object(dispatcher, "ensure_worktree", side_effect=failure), \
+             patch.object(dispatcher, "claim_issue") as mock_claim, \
+             patch.object(dispatcher.subprocess, "run") as mock_run:
+            with self.assertRaisesRegex(dispatcher.DispatchError, "Failed to create worktree"):
+                self._auto_next(Path(tmp))
+        mock_claim.assert_not_called()
+        mock_run.assert_not_called()
+
+    def test_auto_next_claim_failure_does_not_launch_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wt_path = Path(tmp) / "issue-20"
+            with patch.object(dispatcher.shutil, "which", return_value="/usr/bin/agy"), \
+                 patch.object(dispatcher, "ensure_worktree", return_value=(wt_path, "auto/issue-20", None)), \
+                 patch.object(dispatcher, "claim_issue",
+                              side_effect=dispatcher.DispatchError("`gh issue edit 20` failed")), \
+                 patch.object(dispatcher.subprocess, "run") as mock_run:
+                with self.assertRaisesRegex(dispatcher.DispatchError, "gh issue edit 20"):
+                    self._auto_next(Path(tmp))
+            mock_run.assert_not_called()
+            self.assertFalse((Path(tmp) / "logs").exists())
+
+    def test_auto_next_claims_after_worktree_and_before_agy(self):
+        events = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wt_path = root / "issue-20"
+            git_cmd = ["git", "worktree", "add", "-b", "auto/issue-20", str(wt_path), "main"]
+
+            def fake_worktree(*args, **kwargs):
+                events.append("worktree")
+                return wt_path, "auto/issue-20", git_cmd
+
+            def fake_claim(repo, number, ready_label, in_progress_label):
+                events.append(("claim", repo, number, ready_label, in_progress_label))
+
+            def fake_run(cmd, **kwargs):
+                events.append(cmd[0])
+                self.assertEqual(kwargs["cwd"], str(wt_path))
+                return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+            with patch.object(dispatcher.shutil, "which", return_value="/usr/bin/agy"), \
+                 patch.object(dispatcher, "ensure_worktree", side_effect=fake_worktree), \
+                 patch.object(dispatcher, "claim_issue", side_effect=fake_claim), \
+                 patch.object(dispatcher.subprocess, "run", side_effect=fake_run):
+                result = self._auto_next(root)
+
+            self.assertEqual(events, [
+                "worktree",
+                ("claim", "y-aplus/JibunKit", 20, "auto:ready", "auto:in-progress"),
+                "agy",
+            ])
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["issue_number"], 20)
+            self.assertEqual(result["stdout_parsed"], {"ok": True})
+            self.assertEqual(result["agy_command"][-1], "--print=<redacted-in-summary>")
+            log = Path(result["log_file"])
+            self.assertEqual(log.parent, root / "logs")
+            self.assertEqual(json.loads(log.read_text(encoding="utf-8"))["issue_number"], 20)
+
     def test_cli_run_dry_run_outputs_json_plan(self):
         buf = io.StringIO()
         with patch.object(sys, "stdout", buf):

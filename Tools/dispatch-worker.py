@@ -229,6 +229,7 @@ def run_worker(
     dry_run=False,
     repo_root=ROOT,
     extra_metadata=None,
+    before_launch=None,
 ):
     wt_path, branch_name, planned_git_cmd = plan_worktree(
         worktree_name, worktree_root=worktree_root, base_ref=base_ref, branch=branch, repo_root=repo_root
@@ -254,6 +255,11 @@ def run_worker(
     wt_path, branch_name, actual_git_cmd = ensure_worktree(
         worktree_name, worktree_root=worktree_root, base_ref=base_ref, branch=branch, repo_root=repo_root
     )
+    # Side effects that only make sense once the worker can start, such as
+    # claiming an issue, run here: a missing `agy` or a worktree that cannot be
+    # created must not leave the issue claimed by a worker that never ran.
+    if before_launch is not None:
+        before_launch()
     started_at = datetime.now(timezone.utc)
     run_id = f"{started_at.strftime('%Y%m%d-%H%M%S')}-{worktree_name}"
     result = subprocess.run(
@@ -332,8 +338,9 @@ def auto_next(
         "--remove-label", label,
         "--add-label", IN_PROGRESS_LABEL,
     ]
-    if not dry_run:
+    def claim():
         claim_issue(repo, number, ready_label=label, in_progress_label=IN_PROGRESS_LABEL)
+
     return run_worker(
         prompt=prompt,
         worktree_name=worktree_name,
@@ -351,6 +358,7 @@ def auto_next(
             "issue_title": issue_details.get("title", ""),
             "claim_command": claim_cmd,
         },
+        before_launch=claim,
     )
 
 

@@ -530,6 +530,13 @@ private struct ImportStatusView: View {
                         }
                         if screenshot.name == "home" {
                             Text("Mini app list", bundle: .module).font(.caption)
+                        } else if screenshot.name.hasPrefix("home-") {
+                            let variant = screenshot.name.dropFirst("home-".count)
+                            HStack(spacing: 4) {
+                                Text("Mini app list", bundle: .module)
+                                Text(verbatim: "(\(variant))")
+                            }
+                            .font(.caption)
                         } else {
                             Text(verbatim: screenshot.name).font(.caption)
                         }

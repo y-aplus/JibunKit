@@ -413,9 +413,11 @@ public struct GitHubBuildClient: Sendable {
             }
             return collected
         }
-        // The mini app list first, then the mini apps by ID.
+        // The mini app list first (including appearance/locale variants like `home-dark-ja`), then the mini apps by ID.
         return screenshots.sorted { a, b in
-            (a.name == "home") != (b.name == "home") ? a.name == "home" : a.name < b.name
+            let aIsHome = a.name == "home" || a.name.hasPrefix("home-")
+            let bIsHome = b.name == "home" || b.name.hasPrefix("home-")
+            return aIsHome != bIsHome ? aIsHome : a.name < b.name
         }
     }
 

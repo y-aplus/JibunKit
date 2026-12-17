@@ -375,6 +375,22 @@ final class GitHubBuildClientTests: XCTestCase {
             .allSatisfy { $0.request.value(forHTTPHeaderField: "Authorization") == nil })
         let none = try await client(StubTransport([("/releases/tags/launch-7", .init(status: 404))])).launchScreenshots(runID: 7)
         XCTAssertEqual(none, [])
+
+        // Multi-variant screenshots (`home-dark-ja`, `home-light-en`, etc.) also keep `home*` first.
+        let matrixRelease = #"{"assets": [{"name": "builder-light-en.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/10"},"#
+            + #" {"name": "home-light-en.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/11"},"#
+            + #" {"name": "home-dark-ja.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/12"}]}"#
+        let matrixTransport = StubTransport([
+            ("/releases/tags/launch-8", .init(status: 200, body: matrixRelease)),
+            ("/releases/assets/10", .init(status: 302, headers: ["Location": "https://objects.example/10"])),
+            ("objects.example/10", .init(status: 200, body: "B")),
+            ("/releases/assets/11", .init(status: 302, headers: ["Location": "https://objects.example/11"])),
+            ("objects.example/11", .init(status: 200, body: "HL")),
+            ("/releases/assets/12", .init(status: 302, headers: ["Location": "https://objects.example/12"])),
+            ("objects.example/12", .init(status: 200, body: "HD")),
+        ])
+        let matrixShots = try await client(matrixTransport).launchScreenshots(runID: 8)
+        XCTAssertEqual(matrixShots.map(\.name), ["home-dark-ja", "home-light-en", "builder-light-en"])
     }
 
     func testDraftsAreTheModulesWhoseManifestSaysDraft() async throws {

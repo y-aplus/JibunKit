@@ -30,6 +30,8 @@ Previous stable release: 1.3.0. This release brings phone-driven derived-host up
 
 ## Verification and limits
 
+Release IPA: 6,017,269 bytes, SHA-256 `03577a859fc487e9c31e9d2c7a25cc7bf3faea2ac6913c29936471b803ed8c57`, built from `2143a91`.
+
 See the [verification record](../verification/2026-12-18-1.4-release.md).
 
 - **Verified on CI and Simulator**: Core (`476` executed, `2` existing Keychain skips, `0` failures), `BuilderFeatureTests` (`49/49`), `RecordsFeatureTests` (`11/11`), Python tooling tests (`260/260`), `excluded-features.yml` (`49230030999`), migrated multi-surface `SampleNotes` Xcode compile check (`50026575682`), 4-variant `16/16` Simulator matrix (`50028143065`), fast 1-variant Simulator pass (`50135404451`), and Release iOS IPA checks.

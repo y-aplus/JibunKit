@@ -270,8 +270,8 @@ jobs:
     env:
       TUIST_VERSION: "4.207.0"
       TUIST_SHA256: 583fec75cc187bb84a30509ba5afe7455607547be0917fdcf5899a7ef338305e
-      EXPECTED_SHORT_VERSION: "1.3.0"
-      EXPECTED_BUILD_VERSION: "19"
+      EXPECTED_SHORT_VERSION: "1.4.0"
+      EXPECTED_BUILD_VERSION: "20"
       EVIDENCE_SUFFIX: ${{ matrix.lane == 'generated' && '-generated' || '' }}${{ matrix.ui_shard != 'all' && format('-{0}', matrix.ui_shard) || '' }}
 
     steps:

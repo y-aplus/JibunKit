@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Observation
 
 public enum BuilderNotificationConsent: Sendable {
@@ -329,6 +332,7 @@ final class BuilderModel {
             upstreamStatus = try await client.upstreamStatus(of: upstream)
             upstreamError = nil
         } catch {
+            guard !Self.isCancellation(error) else { return }
             upstreamError = error.localizedDescription
         }
     }
@@ -347,6 +351,7 @@ final class BuilderModel {
             try environment.storage.saveState(state)
             if updated.run != nil {
                 message = nil
+                isError = false
             }
         } catch {
             show(error)
@@ -424,16 +429,28 @@ final class BuilderModel {
             let updated = try await client.refresh(request)
             state.importRequest = updated
             try environment.storage.saveState(state)
+            if updated.run != nil {
+                message = nil
+                isError = false
+            }
             if updated.run?.isFinished == true, request.run?.isFinished != true {
-                if updated.operation.isUpstreamSync {
-                    async let reloadImported: Void = loadImported(using: client)
-                    async let reloadUpstream: Void = loadUpstream(using: client)
-                    _ = await (reloadImported, reloadUpstream)
-                } else {
-                    async let reloadImported: Void = loadImported(using: client)
-                    async let reloadScreenshots: Void = loadScreenshots(using: client)
-                    _ = await (reloadImported, reloadScreenshots)
+                // Updating `state.importRequest` flips `isImporting` to false, which
+                // cancels SwiftUI's `.task(id: model.isImporting)` polling task. Run
+                // the post-completion reloads in an unstructured Task so they do not
+                // inherit that cancellation, while awaiting `.value` for callers/tests.
+                let reloadTask = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if updated.operation.isUpstreamSync {
+                        async let reloadImported: Void = self.loadImported(using: client)
+                        async let reloadUpstream: Void = self.loadUpstream(using: client)
+                        _ = await (reloadImported, reloadUpstream)
+                    } else {
+                        async let reloadImported: Void = self.loadImported(using: client)
+                        async let reloadScreenshots: Void = self.loadScreenshots(using: client)
+                        _ = await (reloadImported, reloadScreenshots)
+                    }
                 }
+                await reloadTask.value
             }
         } catch {
             show(error)
@@ -581,7 +598,15 @@ final class BuilderModel {
         ipaURL = nil
     }
 
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
     private func show(_ error: Error) {
+        guard !Self.isCancellation(error) else { return }
         show(error.localizedDescription, isError: true)
     }
 

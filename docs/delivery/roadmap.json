@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-17",
+  "updated": "2026-12-18",
   "status_document": "docs/status.md",
   "v1_plan": "docs/delivery/plan.json",
   "coexistence_ledger": "docs/coexistence-ledger.md",
@@ -33,7 +33,7 @@
     },
     "1.4.0": {
       "title": "Derived-Host Upstream Auto-Sync & App Migration Maturity",
-      "status": "in-progress",
+      "status": "complete",
       "theme": "Automate derived-host upstream merges and deepen mechanical app migration and Simulator diagnostics.",
       "units": [
         "R14-1",
@@ -243,9 +243,9 @@
     {
       "id": "R14-1",
       "milestone": "1.4.0",
-      "state": "device-pending",
+      "state": "complete",
       "title": "Derived-Host Upstream Auto-Sync Workflow",
-      "summary": "Implemented Tools/sync-upstream.py, .github/workflows/sync-upstream.yml, and Builder Sync Upstream trigger with unit tests and derived-host merge verification; awaiting physical iPhone Builder Sync Upstream check.",
+      "summary": "Implemented Tools/sync-upstream.py, .github/workflows/sync-upstream.yml, and Builder Sync Upstream trigger with unit tests, clean-runner Git identity fallback, and 2026-12-18 physical iPhone verification in a derived host (shipped in 1.4.0).",
       "issues": [],
       "ledger_refs": [
         "D20"
@@ -277,9 +277,9 @@
     {
       "id": "R14-2",
       "milestone": "1.4.0",
-      "state": "in-progress",
+      "state": "complete",
       "title": "Expanded Inspect & Migrate Mechanical Rewrites",
-      "summary": "Implemented SwiftData/CoreData MiniAppFiles store isolation, WidgetKit <Name>Widgets/<Name>Shared target splitting, and AppIntentsPackage + AppShortcuts.swift.fragment extraction in Tools/jibunkit-feature.py with fixture tests and docs/mini-apps.md updates; verifying migrated multi-surface sample via cloud iOS compile-check.",
+      "summary": "Implemented SwiftData/CoreData MiniAppFiles store isolation, WidgetKit <Name>Widgets/<Name>Shared target splitting with auto-import, and AppIntentsPackage + AppShortcuts.swift.fragment extraction in Tools/jibunkit-feature.py with fixture tests, docs/mini-apps.md updates, and cloud iOS compile-check verification (run 50026575682; shipped in 1.4.0).",
       "issues": [],
       "ledger_refs": [
         "D06",
@@ -313,9 +313,9 @@
     {
       "id": "R14-3",
       "milestone": "1.4.0",
-      "state": "in-progress",
+      "state": "complete",
       "title": "Enhanced Simulator Launch Check Diagnostics",
-      "summary": "Implemented light/dark and en/ja snapshot matrix plus Debug -JibunKitSmokeReady launch hang detection and /usr/bin/sample main-thread sampling in Tools/smoke-test.py, smoke-test.yml, JibunKitApp.swift, and Builder screenshot ordering; verifying via cloud smoke-test.yml.",
+      "summary": "Implemented light/dark and en/ja snapshot matrix, fast 1-variant default with exclude_features/changed_only/draft filtering, and Debug -JibunKitSmokeReady launch hang detection with /usr/bin/sample sampling in Tools/smoke-test.py, smoke-test.yml, JibunKitApp.swift, and Builder; verified via cloud smoke-test.yml (runs 50028143065 and 50135404451) and 2026-12-18 iPhone multi-variant screenshot rendering (shipped in 1.4.0).",
       "issues": [],
       "ledger_refs": [
         "D03",

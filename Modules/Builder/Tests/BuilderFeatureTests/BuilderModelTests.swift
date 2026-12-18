@@ -1,6 +1,35 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Observation
 import XCTest
 @testable import BuilderFeature
+
+private final class CancellationAwareTransport: BuildHTTPTransport, @unchecked Sendable {
+    private let base: StubTransport
+
+    init(_ replies: [(String, StubTransport.Reply)]) {
+        self.base = StubTransport(replies)
+    }
+
+    func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
+        if Task.isCancelled {
+            throw URLError(.cancelled)
+        }
+        return try await base.data(for: request, followRedirects: followRedirects)
+    }
+}
+
+private final class FailingTransport: BuildHTTPTransport, @unchecked Sendable {
+    private let error: any Error
+
+    init(_ error: any Error) { self.error = error }
+
+    func data(for request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
+        throw error
+    }
+}
 
 private final class NotificationRecorder: @unchecked Sendable {
     private let lock = NSLock()
@@ -479,5 +508,131 @@ final class BuilderModelTests: XCTestCase {
         await sameModel.startUpstreamSync()
         XCTAssertTrue(sameRepoTransport.requests.isEmpty)
         XCTAssertNil(sameModel.state.importRequest)
+    }
+
+    @MainActor
+    func testRefreshImportCompletesReloadWhenPollingTaskCancelsOnFinish() async throws {
+        let now = Date()
+        let log = [
+            "2026-10-20T07:12:00.0000000Z === JibunKit import report ===",
+            "2026-10-20T07:12:00.0000001Z Merged 1 upstream commit(s) into main.",
+            "2026-10-20T07:12:00.0000002Z === end of report ===",
+        ].joined(separator: "\n")
+
+        // 1. Upstream sync completion: flipping `isImporting` to false cancels the
+        //    enclosing polling Task, mimicking SwiftUI's `.task(id: model.isImporting)`.
+        let upstream = BuildRepository(owner: "custom", name: "JibunKit", branch: "main")
+        let syncState = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            importRequest: ImportRequest(
+                operation: .syncUpstream(upstream: "custom/JibunKit", ref: "main", verifyMode: "launch"),
+                requestedAt: now,
+                run: BuildRun(id: 91, status: "in_progress", conclusion: nil, created: now)
+            ),
+            upstream: upstream
+        )
+        let syncTransport = CancellationAwareTransport([
+            ("/actions/runs/91", .init(status: 200, body: runJSON(id: 91, status: "completed", conclusion: "success", createdAt: now))),
+            ("/actions/runs/91/jobs", .init(status: 200, body: #"{"jobs": [{"id": 911, "conclusion": "success"}]}"#)),
+            ("/actions/jobs/911/logs", .init(status: 200, body: log)),
+            ("/contents/JibunKitImports.json", .init(status: 404)),
+            ("/contents/Modules?ref=main", .init(status: 404)),
+            ("/repos/custom/JibunKit/commits?", .init(status: 200, body: #"[{"sha": "synced123"}]"#)),
+            ("/repos/custom/JibunKit/releases/latest", .init(status: 200, body: #"{"tag_name": "1.4.0"}"#)),
+            ("/repos/owner/host/commits/synced123", .init(status: 200, body: "synced123")),
+        ])
+        let (syncModel, _) = makeModel(state: syncState, transport: syncTransport)
+        syncModel.upstreamStatus = UpstreamStatus(
+            upstream: upstream, newCommits: 1, mergedCommit: "older123", latestRelease: "1.4.0"
+        )
+        XCTAssertTrue(syncModel.isImporting)
+
+        final class TaskBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var task: Task<Void, Never>?
+            func cancel() { lock.withLock { task }?.cancel() }
+            func set(_ task: Task<Void, Never>) { lock.withLock { self.task = task } }
+        }
+        let syncBox = TaskBox()
+        withObservationTracking {
+            _ = syncModel.isImporting
+        } onChange: {
+            syncBox.cancel()
+        }
+        let syncPollTask = Task { @MainActor in
+            await syncModel.refreshImport()
+        }
+        syncBox.set(syncPollTask)
+        await syncPollTask.value
+
+        XCTAssertTrue(syncPollTask.isCancelled)
+        XCTAssertFalse(syncModel.isImporting)
+        XCTAssertNil(syncModel.message)
+        XCTAssertFalse(syncModel.isError)
+        XCTAssertNil(syncModel.upstreamError)
+        XCTAssertEqual(syncModel.upstreamStatus?.newCommits, 0)
+        XCTAssertEqual(syncModel.upstreamStatus?.hasUnmergedChanges, false)
+
+        // 2. Launch check completion under the same `.task(id: model.isImporting)` cancellation
+        //    still finishes downloading screenshots with no bogus cancellation error.
+        let launchState = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            importRequest: ImportRequest(
+                operation: .launch(draft: ""),
+                requestedAt: now,
+                run: BuildRun(id: 92, status: "in_progress", conclusion: nil, created: now)
+            )
+        )
+        let launchTransport = CancellationAwareTransport([
+            ("/actions/runs/92", .init(status: 200, body: runJSON(id: 92, status: "completed", conclusion: "success", createdAt: now))),
+            ("/actions/runs/92/jobs", .init(status: 200, body: #"{"jobs": [{"id": 921, "conclusion": "success"}]}"#)),
+            ("/actions/jobs/921/logs", .init(status: 200, body: log)),
+            ("/contents/JibunKitImports.json", .init(status: 404)),
+            ("/contents/Modules?ref=main", .init(status: 404)),
+            ("/releases/tags/launch-92", .init(status: 200, body: """
+                {"assets": [{"name": "home.jpg", "url": "https://api.github.com/repos/owner/host/releases/assets/92"}]}
+                """)),
+            ("/releases/assets/92", .init(status: 200, body: "SHOT")),
+        ])
+        let (launchModel, _) = makeModel(state: launchState, transport: launchTransport)
+        let launchBox = TaskBox()
+        withObservationTracking {
+            _ = launchModel.isImporting
+        } onChange: {
+            launchBox.cancel()
+        }
+        let launchPollTask = Task { @MainActor in
+            await launchModel.refreshImport()
+        }
+        launchBox.set(launchPollTask)
+        await launchPollTask.value
+
+        XCTAssertTrue(launchPollTask.isCancelled)
+        XCTAssertFalse(launchModel.isImporting)
+        XCTAssertNil(launchModel.message)
+        XCTAssertFalse(launchModel.isError)
+        XCTAssertEqual(launchModel.screenshots, [LaunchScreenshot(name: "home", data: Data("SHOT".utf8))])
+    }
+
+    @MainActor
+    func testCancellationErrorsAreIgnoredInMessageAndUpstreamError() async {
+        XCTAssertTrue(BuilderModel.isCancellation(CancellationError()))
+        XCTAssertTrue(BuilderModel.isCancellation(URLError(.cancelled)))
+        XCTAssertTrue(BuilderModel.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
+        XCTAssertFalse(BuilderModel.isCancellation(URLError(.timedOut)))
+
+        let state = BuilderState(
+            repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+            request: BuildRequest(requestedAt: created, run: BuildRun(id: 50, status: "in_progress", conclusion: nil, created: created))
+        )
+        for error in [CancellationError() as any Error, URLError(.cancelled), NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)] {
+            let (model, _) = makeModel(state: state, transport: FailingTransport(error))
+            await model.refreshBuild()
+            await model.loadImported()
+            await model.loadUpstream()
+            XCTAssertNil(model.message)
+            XCTAssertFalse(model.isError)
+            XCTAssertNil(model.upstreamError)
+        }
     }
 }

@@ -60,7 +60,7 @@ From a computer (Windows, Linux, or macOS):
 ```bash
 python3 Tools/jibunkit-feature.py new --name Notes --template swiftdata
 python3 Tools/compile-check.py   # fast cloud compile check without committing
-python3 Tools/build-ipa.py       # build IPA in Actions and print direct install link
+python3 Tools/build-ipa.py       # build IPA in Actions (auto-detected in the Build mini app)
 ```
 
 See [Adding a feature](docs/mini-apps.md) and [AI & Vibe-Coding Guide](docs/ai-vibe-coding.md) for the full workflow.

@@ -77,5 +77,5 @@ For changes affecting Swift/iOS code, Tuist manifests, or workflows:
      `gh issue edit <N> --remove-label auto:in-progress --add-label device:pending`
    - If the change is tooling/documentation-only with no device criterion, summarize the verified checks and close the Issue.
 3. When preparing a milestone device batch for all `device:pending` items:
-   - Build a candidate IPA with `python3 Tools/build-ipa.py`.
+   - Build a candidate IPA with `python3 Tools/build-ipa.py` (the in-app **Build** mini app detects the newer build automatically for SideStore installation, so do not paste raw IPA download links unless doing a first-time install).
    - Produce a concise, smartphone-friendly 3-5 step checklist covering only new OS/device behaviors and representative cross-Feature retention (reusing automated test evidence for storage/generation/restore permutations per `docs/ci-boundaries.md`).

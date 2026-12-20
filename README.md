@@ -1,70 +1,116 @@
 # JibunKit
 
-JibunKit is a native iOS host for combining your own Swift and SwiftUI features in one app. It preserves normal Swift packages and Apple frameworks while adding explicit boundaries for feature identity, storage, lifecycle, permissions, navigation, system integrations, backup, and shared resources.
+**Put all your personal iOS apps inside one native SwiftUI host—no Mac required for daily builds.**
 
-It is intended for people who own the source of the features they add. JibunKit is not a runtime plug-in loader, an IPA store, or an automatic converter for existing apps.
+[日本語クイックスタート (README.ja.md)](README.ja.md) · [AI / Vibe-Coding Guide](docs/ai-vibe-coding.md) · [Current Status](docs/status.md) · [Latest Release IPA](https://github.com/y-aplus/JibunKit/releases/latest)
 
-English is the primary language for current user and contributor documentation. Historical evidence and issue discussions may remain in Japanese when translating them would obscure their original context. Some maintainer process documents, such as the release procedure, CI boundaries, and coexistence ledger, are also kept in Japanese.
+---
 
-## Release status
+## Why JibunKit?
 
-The latest release and its IPA are on [GitHub Releases](https://github.com/y-aplus/JibunKit/releases/latest). [Current status](docs/status.md) states the release, its verification and what remains unobserved; other documents link there instead of repeating the version.
+If you build personal iOS apps—especially with AI coding agents like Claude Code, Codex, Cursor, or Antigravity—you hit the same walls quickly:
 
-CloudKit and APNs integrations are optional and depend on paid signing and Apple services. Their live service paths have not been verified. Other unobserved device or radio conditions remain listed in the status and verification documents; absence of a measurement is not reported as success.
+- **Free Apple Account / SideStore 3-app slot limit**: Combine as many personal SwiftUI mini apps as you want inside **one** app slot.
+- **No Mac needed for builds or updates**: Build your IPA in GitHub Actions directly from the in-app **Build** GUI on your iPhone, preview every mini app in the cloud iOS Simulator, and install with one tap via SideStore.
+- **Keep real iOS capabilities without collisions**: Widgets, Shortcuts, App Intents, Spotlight, Focus filters, Share/Action extensions, notifications, camera, audio, location, BLE, and selective backup/restore stay cleanly isolated per mini app.
+- **Bring existing apps or start from templates**: Import community Features from a catalog, convert ordinary Xcode/SwiftUI repos automatically with **Migrate**, or scaffold a new Blank / SwiftData / API starter right from the phone.
 
-## Start with a feature
-
-The standard path is:
-
-1. Create a private derived repository that keeps JibunKit as `upstream` and your private host as `origin`.
-2. Create or adapt a source-based Swift package that exposes a feature view and business APIs.
-3. Run the feature independently while developing it.
-4. Declare the host connection in the package's `JibunKitFeature.json`, with a thin `MiniAppDefinition` integration.
-5. Generate and build the workspace with Tuist and Xcode, locally or through GitHub Actions.
-6. Sign and install the resulting app with a method appropriate for your Apple account and device.
-
-Start with [Adding a feature](docs/mini-apps.md). The template command works on Windows, Linux and macOS:
-
-```bash
-python3 Tools/jibunkit-feature.py new --name Notes
+```mermaid
+flowchart LR
+    A["Build or Generate a Feature<br/>(Builder GUI / AI Agent / Xcode)"] --> B["Your Private GitHub Repo<br/>(Modules/&lt;Name&gt;)"]
+    B --> C["GitHub Actions (xcode-27)<br/>Simulator Preview &amp; Release IPA"]
+    C --> D["JibunKit on iPhone<br/>(One SideStore Slot + Launcher Widgets)"]
 ```
 
-The generated package includes an example app, so feature UI and business logic can be developed without first embedding it in JibunKit. The host integration remains explicit: `JibunKitFeature.json` names the package product, the integration source and the definition, and `python3 Tools/jibunkit-feature.py sync` connects them without editing host files.
+JibunKit is intended for people who own the source of the features they add. It compiles normal Swift packages at build time—it is not a runtime plug-in loader or an IPA store.
 
-For a first feature, prefer an independent package under `Modules/`: it is easier to test in isolation, reuse in a standalone app, and validate from Windows/WSL than code added to the root package. See the feature and build guides for the exact platform limits.
+---
 
-A feature kept in another Git repository can be copied in at a recorded commit with `python3 Tools/jibunkit-feature.py add URL` and moved to a newer one with `update` ([importing a feature](docs/mini-apps.md#importing-a-feature-from-another-repository)). `inspect URL` reports what an ordinary app's repository needs to become a feature ([checking a repository](docs/mini-apps.md#checking-a-repository-first)), and `migrate URL --name Notes` moves the app in as a draft with the mechanical changes made ([moving an app in](docs/mini-apps.md#moving-an-app-in-with-migrate)).
+## Quick Start
 
-## Build and install
+### 1. Create your private host repository (one command)
 
-JibunKit currently targets iOS 26 and uses Swift 6, Tuist 4.207.0, and Xcode 26.6 on the verified build path. From Windows, Linux or macOS, `python3 Tools/build-ipa.py` builds an IPA of your branch in GitHub Actions and prints a link to install it with SideStore or AltStore. `python3 Tools/compile-check.py` compiles your uncommitted changes there and prints the compiler errors, and the **Launch check** workflow opens every mini app in the iOS Simulator and takes screenshots. See [Build, sign, and install](docs/build.md) for this and the local Xcode path.
+With Git, Python 3, and [GitHub CLI (`gh`)](https://cli.github.com/) signed in:
 
-The general delivery path is **source configuration → Tuist/Xcode build → signing → installation**. SideStore is one verified installation example, not a requirement of JibunKit itself. Apple account capabilities, entitlements, App Groups, extensions, and OS services must match the signing method you choose.
+```bash
+python3 Tools/init-host.py --repo OWNER/my-jibunkit --build
+```
 
-## What the host provides
+This creates a private repository `OWNER/my-jibunkit`, configures `upstream` (`y-aplus/JibunKit`) and `origin`, pushes `main`, triggers your first IPA build in GitHub Actions, and prints a direct link to create your fine-grained GitHub token.
+
+Prefer manual Git setup? See [Build, sign, and install](docs/build.md#create-a-private-derived-host).
+
+### 2. Install on iPhone and connect **Build**
+
+1. Install the built `JibunKit.ipa` (or start with the [latest release IPA](https://github.com/y-aplus/JibunKit/releases/latest)) using SideStore, AltStore, or Xcode ([SideStore guide](docs/sidestore.md)).
+2. Open the **Build** mini app in JibunKit and follow the in-app setup steps: enter `OWNER/REPO`, tap **Create a Token on GitHub**, paste the token, and tap **Save**.
+3. Run **Test Connection & Workflows** in **Settings** to confirm everything is green.
+
+### 3. Add, migrate, or create mini apps from the GUI
+
+Inside **Build → Apps & Features**:
+
+- **Add an App or Feature**: Browse the [curated catalog](docs/catalog.json), pick from **My Repos**, or paste any Git URL—Builder detects whether it is already a JibunKit Feature or a standard iOS app to migrate as a safe draft.
+- **Create a New Mini App**: Pick a name and starter template (`Blank`, `SwiftData`, or `API Client`) to generate `Modules/<Name>` on GitHub—ready for AI coding right away.
+- **Simulator Preview**: Preview changed or all mini apps (with optional Dark Mode and English/Japanese variants) and zoom into screenshots before installing.
+- **Copy for AI**: If a migration or build reports an issue, tap **Copy for AI** on the report card to paste a ready-made fix prompt into your coding agent.
+
+From a computer (Windows, Linux, or macOS):
+
+```bash
+python3 Tools/jibunkit-feature.py new --name Notes --template swiftdata
+python3 Tools/compile-check.py   # fast cloud compile check without committing
+python3 Tools/build-ipa.py       # build IPA in Actions and print direct install link
+```
+
+See [Adding a feature](docs/mini-apps.md) and [AI & Vibe-Coding Guide](docs/ai-vibe-coding.md) for the full workflow.
+
+---
+
+## Daily Launcher Experience
+
+- **Customizable Home Screen**: Switch between List and Grid views, pin favorites, drag to reorder, or sort by Recently Used / Name.
+- **One-Tap Launch Anywhere**: Use the built-in **Open Mini App** App Intent (Shortcuts, Siri, Action Button, Home Screen bookmarks) and the configurable **Mini App Launcher** widget on your Home Screen or Lock Screen.
+- **Per-Feature Management & Backup**: Enable, disable, delete data, manage per-feature consent, view MetricKit crash reports, and export/restore backups selectively or all at once.
+
+---
+
+## What the Host Provides
 
 - Stable feature IDs and owner-scoped storage, files, notifications, routes, and system registrations.
 - Feature lifecycle and shutdown boundaries for tasks and shared native resources.
 - Per-feature management, consent, removal, backup, and restore integration.
 - Host composition for navigation, widgets, App Intents, Spotlight, quick actions, icon badges, incoming files, background work, media, location, Bluetooth, multiple windows, and other adopted system surfaces.
-- Tests and diagnostic fixtures that keep simulated, native, physical-device, and service-backed evidence distinct.
+- Phone-driven upstream sync (**Sync Upstream**) and automated validation workflows.
 
-These are cooperative APIs, not a security sandbox for arbitrary Swift code. A feature remains responsible for its domain validation, data schema, migrations, and correct use of native APIs. Read [Compatibility and stable identities](docs/compatibility.md) before changing IDs, bundle identifiers, App Groups, storage keys, routes, or backup schemas.
+These are cooperative APIs, not a security sandbox for arbitrary Swift code. Read [Compatibility and stable identities](docs/compatibility.md) before changing IDs, bundle identifiers, App Groups, storage keys, routes, or backup schemas.
+
+---
+
+## Release Status & Verification Boundaries
+
+The latest release and its IPA are on [GitHub Releases](https://github.com/y-aplus/JibunKit/releases/latest). [Current status](docs/status.md) states the release, its verification, and what remains unobserved; other documents link there instead of repeating the version.
+
+CloudKit and APNs integrations are optional and depend on paid signing and Apple services; their live service paths have not been verified. Absence of a measurement is never reported as success.
+
+English is the primary language for current user and contributor documentation, alongside the [Japanese Quick Start](README.ja.md). Historical evidence and some maintainer process documents remain in Japanese to preserve their original context.
 
 ## Documentation
 
-- [Adding a feature](docs/mini-apps.md) — package, definition, registration, ownership, and validation.
-- [Build, sign, and install](docs/build.md) — local Xcode/Tuist and GitHub Actions paths.
-- [Current status](docs/status.md) — stable release, verified boundaries and explicitly unobserved conditions.
-- [Roadmap](docs/roadmap.md) — post-1.2 milestones, demand-driven scope, and device verification batches.
+- [Japanese Quick Start](README.ja.md) — 日本語での導入・GUIビルドガイド。
+- [AI & Vibe-Coding Guide](docs/ai-vibe-coding.md) — building and fixing mini apps with AI coding agents.
+- [Build mini app (Builder)](Modules/Builder/README.md) — phone-first builds, catalog, migration, diagnostics, and upstream sync.
+- [Adding a feature](docs/mini-apps.md) — package, definition, registration, ownership, migration, and validation.
+- [Build, sign, and install](docs/build.md) — one-command host init, GitHub Actions, local Xcode/Tuist, and Actions-minutes tips.
+- [SideStore guide](docs/sidestore.md) — installing, overwriting, and refreshing with SideStore.
+- [Current status](docs/status.md) — stable release, verified boundaries, and explicitly unobserved conditions.
+- [Roadmap](docs/roadmap.md) — milestones, demand-driven scope, and device verification batches.
 - [Feature guides](docs/guides/) — focused integration contracts for Apple system surfaces.
 - [Compatibility](docs/compatibility.md) — public API and persisted identity rules.
 - [Updating a customized checkout](docs/updating.md) — keeping personal features separate from upstream changes.
 - [Contributing](CONTRIBUTING.md) — changes to JibunKit itself.
 - [Security policy](SECURITY.md) — private vulnerability reporting.
 - [Changelog](CHANGELOG.md) — user-visible history and release state.
-
-Implementation plans, delivery contracts, and dated verification records are supporting evidence. They are not the first-use instructions and do not expand the claims of the current stable release.
 
 ## License
 

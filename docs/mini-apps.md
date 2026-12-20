@@ -12,9 +12,11 @@ On Windows, Linux or macOS, with Python 3:
 
 ```bash
 python3 Tools/jibunkit-feature.py new --name Notes
+python3 Tools/jibunkit-feature.py new --name Journal --template swiftdata
+python3 Tools/jibunkit-feature.py new --name Feed --template api
 ```
 
-On macOS, `tuist scaffold feature --name Notes` creates the same files; then run `python3 Tools/jibunkit-feature.py sync` (see [section 2](#2-connect-it-to-the-host)). CI checks that both create identical files.
+On macOS, `tuist scaffold feature --name Notes` creates the same files as the default `blank` template; then run `python3 Tools/jibunkit-feature.py sync` (see [section 2](#2-connect-it-to-the-host)). CI checks that both create identical files. The `swiftdata` template wires an owner-isolated `MiniAppFiles` SwiftData store, and the `api` template wires an ephemeral `URLSession` async client. You can also run these templates from your phone via **Build → Apps & Features → Create a New Mini App** (`.github/workflows/new-feature.yml`).
 
 Use a valid Swift type name beginning with an uppercase letter. The command creates, under `Modules/Notes`, a Swift package with a root view, a small example app with UI-test scaffolding, an `Integration` directory and `JibunKitFeature.json`. It refuses to overwrite an existing directory. The example app needs Tuist on macOS: `tuist generate --path Modules/Notes --no-open`.
 

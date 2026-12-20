@@ -2,7 +2,7 @@
 
 The supported path is **source configuration → Tuist/Xcode build → signing → installation**. JibunKit does not depend on one installer.
 
-The verified build configuration uses Swift 6, Tuist 4.207.0, Xcode 26.6, and an iOS 26 deployment target. Generated Xcode projects, workspaces, and Derived Data are outputs; do not edit or commit them.
+The verified build configuration uses Swift 6, Tuist 4.207.0, Xcode 27.3 on the GA `xcode-27` GitHub Actions runner (iOS 27.3 SDK), and an iOS 26.0 deployment target for Feature package compatibility. Generated Xcode projects, workspaces, and Derived Data are outputs; do not edit or commit them.
 
 ## Source ownership
 
@@ -15,7 +15,15 @@ Read [Adding a feature](mini-apps.md) before changing package products or host r
 
 ## Create a private derived host
 
-Keep personal features in a private repository with two explicit remotes: `upstream` for public JibunKit and `origin` for your private host. One initial setup is:
+The fastest way (with Git, Python 3, and signed-in `gh`) is one command:
+
+```bash
+python3 Tools/init-host.py --repo OWNER/PRIVATE_HOST --build
+```
+
+It creates the private repository, sets `upstream` and `origin`, pushes `main`, runs `gh repo set-default`, optionally starts the first quick IPA build, and prints the Builder token URL. Add `--dry-run` to preview commands first or `--existing` to use an empty repository you already created.
+
+Manual setup is equivalent:
 
 ```bash
 git clone https://github.com/y-aplus/JibunKit.git PRIVATE_HOST

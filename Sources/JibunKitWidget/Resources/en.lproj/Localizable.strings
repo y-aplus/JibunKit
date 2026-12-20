@@ -5,3 +5,8 @@
 "counter.status.unavailable" = "Unavailable";
 "counter.gallery.name" = "Counter";
 "counter.gallery.description" = "Shows the value updated by the app and shortcuts.";
+"launcher.gallery.name" = "Mini App Launcher";
+"launcher.gallery.description" = "Opens your chosen mini app with one tap.";
+"launcher.placeholder.title" = "Mini App";
+"launcher.empty.title" = "Choose a Mini App";
+"launcher.action.open" = "Open in JibunKit";

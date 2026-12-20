@@ -20,6 +20,9 @@ struct BackupScreen: View {
     @State private var pending: MiniAppRestorePlan?
     @State private var busy = false
     @State private var status: String?
+    @State private var lastExportedAt: Date? = UserDefaults.standard.object(forKey: BackupScreen.lastExportedKey) as? Date
+
+    private static let lastExportedKey = "jibunkit.backup.last-exported-at"
 
     private let definitions: [MiniAppDefinition]
     private let lifecycleForDefinition: @MainActor (MiniAppDefinition) -> MiniAppRestoreLifecycle?
@@ -93,8 +96,16 @@ struct BackupScreen: View {
         }
     }
 
+    private var exportableIDs: Set<MiniAppID> {
+        Set(definitions.filter { $0.backup != nil || $0.fileBackup != nil }.map(\.id))
+    }
+
     private var exportSection: some View {
         Section {
+            if let lastExportedAt {
+                LabeledContent("Last Backup", value: lastExportedAt.formatted(date: .abbreviated, time: .shortened))
+                    .accessibilityIdentifier("backup.lastExported")
+            }
             ForEach(definitions) { definition in
                 if definition.backup != nil || definition.fileBackup != nil {
                     Toggle(definition.title, isOn: selection(definition.id, in: $exportIDs))
@@ -102,6 +113,13 @@ struct BackupScreen: View {
                 } else {
                     LabeledContent(definition.title, value: String(localized: "Backup not supported"))
                 }
+            }
+            if !exportableIDs.isEmpty {
+                let allSelected = exportableIDs.isSubset(of: exportIDs)
+                Button(allSelected ? "Clear Selection" : "Select All" as LocalizedStringKey) {
+                    exportIDs = allSelected ? [] : exportableIDs
+                }
+                .accessibilityIdentifier("backup.export.selectAll")
             }
             Button("Export Selected Apps") { exportSelected() }
                 .disabled(exportIDs.isEmpty)
@@ -156,7 +174,11 @@ struct BackupScreen: View {
 
     private func exportCompleted(_ result: Result<URL, Error>) {
         switch result {
-        case .success: status = String(localized: "Backup exported.")
+        case .success:
+            let now = Date()
+            lastExportedAt = now
+            UserDefaults.standard.set(now, forKey: Self.lastExportedKey)
+            status = String(localized: "Backup exported.")
         case .failure(let error):
             if (error as NSError).code != NSUserCancelledError { status = String(localized: "Couldn’t export.") }
         }

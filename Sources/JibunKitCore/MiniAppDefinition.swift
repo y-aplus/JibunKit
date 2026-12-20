@@ -9,7 +9,9 @@ import UserNotifications
 public struct MiniAppDefinition: Identifiable {
     public let id: MiniAppID
     public let title: String
+    public let subtitle: String?
     public let systemImage: String
+    public let tintColorName: String?
     public let backup: MiniAppBackupProvider?
     public let fileBackup: MiniAppFileBackupProvider?
     public let incoming: MiniAppIncomingProvider?
@@ -49,7 +51,9 @@ public struct MiniAppDefinition: Identifiable {
     public init<Root: View>(
         id: MiniAppID,
         title: String,
+        subtitle: String? = nil,
         systemImage: String,
+        tintColorName: String? = nil,
         backup: MiniAppBackupProvider? = nil,
         fileBackup: MiniAppFileBackupProvider? = nil,
         incoming: MiniAppIncomingProvider? = nil,
@@ -78,7 +82,9 @@ public struct MiniAppDefinition: Identifiable {
         precondition(id.isValid, "Mini-app IDs must start with a-z and contain only a-z, 0-9, '.', '-', or '_'.")
         self.id = id
         self.title = title
+        self.subtitle = subtitle
         self.systemImage = systemImage
+        self.tintColorName = tintColorName
         precondition(backup == nil || backup?.id == id, "Backup provider must belong to this Feature.")
         self.backup = backup
         precondition(fileBackup == nil || fileBackup?.id == id, "File backup provider must belong to this Feature.")

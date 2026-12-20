@@ -5,3 +5,8 @@
 "counter.status.unavailable" = "読取不可";
 "counter.gallery.name" = "カウンター";
 "counter.gallery.description" = "アプリとショートカットが更新した値を表示します。";
+"launcher.gallery.name" = "ミニアプリ起動";
+"launcher.gallery.description" = "選んだミニアプリを1タップで開きます。";
+"launcher.placeholder.title" = "ミニアプリ";
+"launcher.empty.title" = "ミニアプリを選択";
+"launcher.action.open" = "JibunKitで開く";

@@ -10,6 +10,7 @@ import WidgetKit
 @main
 struct JibunKitWidgetBundle: WidgetBundle {
     var body: some Widget {
+        MiniAppLauncherWidget()
 #if !JIBUNKIT_EXCLUDE_COUNTER
         CounterWidget()
 #endif

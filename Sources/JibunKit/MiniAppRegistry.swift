@@ -127,6 +127,7 @@ enum MiniAppRegistry {
             coordinator: MiniAppRestoreCoordinator.shared,
             storageKey: MiniAppManagement.defaultStorageKey,
             onStatusChange: { _, _ in
+                publishLauncherCatalog()
                 WidgetCenter.shared.reloadAllTimelines()
                 ControlCenter.shared.reloadAllControls()
                 refreshQuickActions()
@@ -134,6 +135,7 @@ enum MiniAppRegistry {
             }
         )
         AppSceneRouting.windows.bootstrapSuspendedOwners(all.filter { !result.isEnabled($0.id) }.map(\.id))
+        publishLauncherCatalog(using: result)
         do {
             try incomingStore.get().publish(all.filter { result.isEnabled($0.id) }.compactMap(incomingDestination))
         } catch { incomingCatalogError = error.localizedDescription }
@@ -237,6 +239,21 @@ enum MiniAppRegistry {
                                                     registeredIDs: registeredIDs) else { return false }
         AppSceneRouting.shared.open(route)
         return true
+    }
+
+    /// Publishes enabled mini apps to the shared App Group defaults so the
+    /// launcher widget can list and open any enabled Feature.
+    static func publishLauncherCatalog(using manager: MiniAppManagement? = nil) {
+        let activeManager = manager ?? management
+        let entries = all.filter { activeManager.isEnabled($0.id) }.map { definition in
+            MiniAppLauncherEntry(
+                id: definition.id.rawValue,
+                title: definition.title,
+                systemImage: definition.systemImage,
+                tintColorName: MiniAppTintPalette.resolvedName(explicit: definition.tintColorName, for: definition.id)
+            )
+        }
+        MiniAppLauncherCatalog.save(entries, defaults: managementDefaults)
     }
 
     static func userActivityRegistrations(_ definitions: [MiniAppDefinition]) -> [MiniAppUserActivityRouter.Registration] {

@@ -78,6 +78,17 @@ final class BuilderModel {
     /// The screenshots of the last Simulator check or migration, read once it has finished.
     var screenshots: [LaunchScreenshot] = []
     private var screenshotsRunID: Int?
+    /// Fine-grained step progress of the active build or feature workflow run.
+    var buildStepProgress: WorkflowStepProgress?
+    var importStepProgress: WorkflowStepProgress?
+    /// Connection and workflow readiness diagnostics for the configured repository.
+    var diagnostics: RepositoryDiagnostics?
+    var isDiagnosing = false
+    /// Curated mini-app catalog and accessible GitHub repositories for GUI pickers.
+    var catalog: [CatalogFeature] = []
+    var isLoadingCatalog = false
+    var userRepositories: [UserRepositorySummary] = []
+    var isLoadingRepositories = false
     var ipaURL: URL?
     var message: String?
     var isError = false
@@ -225,6 +236,7 @@ final class BuilderModel {
             try environment.storage.saveState(state)
             upstreamStatus = nil
             newerBuild = nil
+            diagnostics = nil
             show(BuilderText.localized("Saved"), isError: false)
         } catch {
             show(error)
@@ -344,11 +356,19 @@ final class BuilderModel {
     }
 
     private func refreshBuild(using client: GitHubBuildClient) async {
-        guard let request = state.request, !(request.run?.isFinished ?? false) else { return }
+        guard let request = state.request, !(request.run?.isFinished ?? false) else {
+            buildStepProgress = nil
+            return
+        }
         do {
             let updated = try await client.refresh(request)
             state.request = updated
             try environment.storage.saveState(state)
+            if let run = updated.run, !run.isFinished {
+                buildStepProgress = try? await client.runProgress(runID: run.id)
+            } else {
+                buildStepProgress = nil
+            }
             if updated.run != nil {
                 message = nil
                 isError = false
@@ -386,11 +406,11 @@ final class BuilderModel {
             screenshots = []
             screenshotsRunID = nil
             switch operation {
-            case .inspect, .add, .update, .remove:
+            case .inspect, .add, .update, .remove, .scaffold:
                 show(BuilderText.localized("Requested (~1 min)."), isError: false)
             case .migrate, .connect:
                 show(BuilderText.localized("Requested (~10 min)."), isError: false)
-            case let .launch(draft, _, changedOnly):
+            case let .launch(draft, _, changedOnly, _, _):
                 if !draft.isEmpty || changedOnly {
                     show(BuilderText.localized("Requested (~5 min)."), isError: false)
                 } else {
@@ -424,11 +444,19 @@ final class BuilderModel {
     }
 
     private func refreshImport(using client: GitHubBuildClient) async {
-        guard let request = state.importRequest, !(request.run?.isFinished ?? false) || request.report == nil else { return }
+        guard let request = state.importRequest, !(request.run?.isFinished ?? false) || request.report == nil else {
+            importStepProgress = nil
+            return
+        }
         do {
             let updated = try await client.refresh(request)
             state.importRequest = updated
             try environment.storage.saveState(state)
+            if let run = updated.run, !run.isFinished {
+                importStepProgress = try? await client.runProgress(runID: run.id)
+            } else {
+                importStepProgress = nil
+            }
             if updated.run != nil {
                 message = nil
                 isError = false
@@ -577,6 +605,64 @@ final class BuilderModel {
             return
         }
         showingShortcutSetup = true
+    }
+
+    func runDiagnostics() async {
+        guard let client = client() else {
+            diagnostics = nil
+            return
+        }
+        isDiagnosing = true
+        defer { isDiagnosing = false }
+        diagnostics = await client.diagnoseRepository()
+    }
+
+    func loadCatalog() async {
+        guard let client = client() else { return }
+        isLoadingCatalog = true
+        defer { isLoadingCatalog = false }
+        do {
+            let local = try await client.fetchCatalog(from: client.repository)
+            if !local.isEmpty {
+                catalog = local
+                return
+            }
+            if comparesWithUpstream {
+                catalog = try await client.fetchCatalog(from: upstream)
+            } else {
+                catalog = []
+            }
+        } catch {
+            guard !Self.isCancellation(error) else { return }
+            catalog = []
+        }
+    }
+
+    func loadUserRepositories() async {
+        guard let client = client() else { return }
+        isLoadingRepositories = true
+        defer { isLoadingRepositories = false }
+        do {
+            userRepositories = try await client.accessibleRepositories()
+        } catch {
+            guard !Self.isCancellation(error) else { return }
+            userRepositories = []
+        }
+    }
+
+    func detectRepositoryKind(slug: String, ref: String = "", path: String = "") async -> RepositoryKindDetection {
+        guard let target = BuildRepository(slug: slug, branch: ref.isEmpty ? "main" : ref),
+              let client = client() else {
+            let fallback = RepositoryKindDetection.suggestFeatureName(from: path.isEmpty ? slug : path)
+            return .unknown(suggestedName: fallback)
+        }
+        return await client.detectRepositoryKind(target, path: path)
+    }
+
+    func startScaffold(name: String, template: NewFeatureTemplate) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        await startImport(.scaffold(name: trimmed, template: template.rawValue))
     }
 
     private func client() -> GitHubBuildClient? {

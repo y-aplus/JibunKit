@@ -104,7 +104,7 @@ extension FeatureImportOperation {
     /// 約1分で完了する軽量な操作かどうか。
     var isQuickOperation: Bool {
         switch self {
-        case .add, .update, .remove, .inspect: true
+        case .add, .update, .remove, .inspect, .scaffold: true
         case .migrate, .connect, .launch: false
         case let .syncUpstream(_, _, verifyMode): verifyMode == "fast"
         }

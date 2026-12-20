@@ -4,9 +4,11 @@ A mini app that builds this JibunKit's IPA from the phone. It starts the reposit
 
 ## Set up
 
-1. In JibunKit, open **Build** and enter the repository your JibunKit is built from as `OWNER/REPO` (your own derived repository, not upstream JibunKit unless you build from it) and the branch (default `main`).
-2. Tap **Create a Token on GitHub**. It opens GitHub's form for a new fine-grained personal access token with your account as the resource owner, **Actions: Read and write** and **Contents: Read-only** filled in, using GitHub's [URL parameters](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). GitHub cannot pre-select a repository: under **Repository access**, choose **Only select repositories** and that repository. Adjust the expiration if you like, generate the token and copy it.
-3. Paste the token into Build and tap **Save**. Once configured, repository settings move to the gear button in the navigation bar.
+When unconfigured, **Build** displays a guided setup checklist:
+
+1. Create your private derived repository (for example with `python3 Tools/init-host.py --repo OWNER/REPO`).
+2. Enter `OWNER/REPO` and branch (default `main`), then tap **Create a Token on GitHub** (**Actions: Read and write**, **Contents: Read-only**, scoped to that repository only).
+3. Paste the token and tap **Save**. Open **Settings → Test Connection & Workflows** to verify branch access and workflow presence.
 
 To create the token on another device, open `https://github.com/settings/personal-access-tokens/new?name=JibunKit+Build&actions=write&contents=read` and choose the same settings.
 
@@ -14,7 +16,7 @@ The token is kept in the Keychain under this Feature's own service; the reposito
 
 ## Use
 
-Tap **Build the IPA**. The app may be closed while GitHub builds, which usually takes a few minutes. If you allow it, a notification a few minutes later reminds you to come back; it is sent at the expected time, not when GitHub finishes, so the build may still be running. When the run has finished, tap **Install with SideStore**. If this phone has not downloaded the build's IPA yet, Build downloads it in the foreground first and then hands off to Shortcuts.
+Tap **Build the IPA**. While running, Builder shows live GitHub Actions step progress (for example `3/6 · Generate and build`) alongside the elapsed timer. The app may be closed while GitHub builds, which usually takes a few minutes. If you allow it, a notification a few minutes later reminds you to come back; it is sent at the expected time, not when GitHub finishes, so the build may still be running. When the run has finished, tap **Install with SideStore**. If this phone has not downloaded the build's IPA yet, Build downloads it in the foreground first and then hands off to Shortcuts.
 
 **Install with SideStore** runs a shortcut named **Install JibunKit** (in Japanese, **JibunKitをインストール**), which you make once in the Shortcuts app:
 
@@ -50,7 +52,14 @@ When upstream updates files under `.github/workflows/`, GitHub Actions' default 
 
 ## Import Features from other repositories
 
-Under **Apps & Features**, tap **Import a Feature** and enter the repository (`OWNER/REPO` means GitHub, or a full Git URL) and, if needed, a branch, tag or commit, the Feature's directory in the repository and a name under `Modules/`. Builder starts the repository's **Import Feature** workflow (`.github/workflows/import-feature.yml`). It runs `python3 Tools/jibunkit-feature.py add` on GitHub, which copies the Feature, records the commit in `JibunKitImports.json` and connects it, and commits the result to the branch set below; this takes about a minute, and Builder follows it while the screen is open. When it has finished, open **Report** to see what the Feature brings: its Swift packages, precompiled code, code that runs during the build, build requirements and `check` findings ([details](../../docs/mini-apps.md#importing-a-feature-from-another-repository)). Then build the IPA as above.
+Under **Apps & Features**:
+
+- **Add an App or Feature** opens a three-tab sheet:
+  - **Catalog**: Browse curated Features from [docs/catalog.json](../../docs/catalog.json) and import with one tap.
+  - **My Repos**: Pick from GitHub repositories accessible to your token.
+  - **Git URL**: Enter any `OWNER/REPO` or Git URL and tap **Inspect Repository Type** so Builder detects whether it is already a JibunKit Feature (ready to **Import**) or a standard iOS app (ready to **Migrate the App** as a safe draft or **Check Compatibility**). Branch, subdirectory path, and `Modules/` name stay tucked under **Advanced Options**.
+- **Create a New Mini App** starts `.github/workflows/new-feature.yml` (`Tools/jibunkit-feature.py new --template <blank|swiftdata|api>`) to scaffold and connect a new starter under `Modules/<Name>` on GitHub—ready for AI coding right away.
+- **Structured Reports, Copy for AI, and Fullscreen Screenshots**: Workflow results highlight errors, warnings, and verdicts in a scannable card alongside a **Copy for AI** button (copies a ready-to-paste fix prompt for coding agents) and a direct **Connect** button for successful drafts. Tapping any Simulator screenshot opens a fullscreen swipeable gallery, and **Include Dark Mode** / **Include Japanese and English** toggles control multi-variant Simulator previews.
 
 The imported Features are listed from the branch's `JibunKitImports.json`. Tap one to **Update** it to the newest commit of its recorded branch or tag, or to **Remove** it. To delete the data a Feature saved on the phone, do that in **Manage Mini Apps** before installing a build without it.
 

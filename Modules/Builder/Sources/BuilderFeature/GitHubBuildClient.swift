@@ -178,13 +178,21 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
     case connect(name: String)
     /// Opens mini apps in the iOS Simulator and takes screenshots; with a draft
     /// name, connects that draft for the check only. Commits nothing.
-    case launch(draft: String, excludedFeatures: [String] = [], changedOnly: Bool = false)
+    case launch(
+        draft: String,
+        excludedFeatures: [String] = [],
+        changedOnly: Bool = false,
+        appearances: [String] = [],
+        locales: [String] = []
+    )
     /// Fetches and merges upstream JibunKit changes into the branch after
     /// verification (`launch`, `compile` or `fast`).
     case syncUpstream(upstream: String, ref: String, verifyMode: String)
+    /// Scaffolds a new Feature under `Modules/<Name>` from a starter template.
+    case scaffold(name: String, template: String)
 
     private enum CaseKey: String, CodingKey {
-        case add, update, remove, inspect, migrate, connect, launch, syncUpstream
+        case add, update, remove, inspect, migrate, connect, launch, syncUpstream, scaffold
     }
 
     private enum AddKeys: String, CodingKey { case repository, ref, path, name }
@@ -193,8 +201,9 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
     private enum InspectKeys: String, CodingKey { case repository, ref, path }
     private enum MigrateKeys: String, CodingKey { case repository, ref, path, name }
     private enum ConnectKeys: String, CodingKey { case name }
-    private enum LaunchKeys: String, CodingKey { case draft, excludedFeatures, changedOnly }
+    private enum LaunchKeys: String, CodingKey { case draft, excludedFeatures, changedOnly, appearances, locales }
     private enum SyncUpstreamKeys: String, CodingKey { case upstream, ref, verifyMode }
+    private enum ScaffoldKeys: String, CodingKey { case name, template }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CaseKey.self)
@@ -242,7 +251,9 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
             self = .launch(
                 draft: try nested.decodeIfPresent(String.self, forKey: .draft) ?? "",
                 excludedFeatures: try nested.decodeIfPresent([String].self, forKey: .excludedFeatures) ?? [],
-                changedOnly: try nested.decodeIfPresent(Bool.self, forKey: .changedOnly) ?? false
+                changedOnly: try nested.decodeIfPresent(Bool.self, forKey: .changedOnly) ?? false,
+                appearances: try nested.decodeIfPresent([String].self, forKey: .appearances) ?? [],
+                locales: try nested.decodeIfPresent([String].self, forKey: .locales) ?? []
             )
         case .syncUpstream:
             let nested = try container.nestedContainer(keyedBy: SyncUpstreamKeys.self, forKey: .syncUpstream)
@@ -250,6 +261,12 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
                 upstream: try nested.decode(String.self, forKey: .upstream),
                 ref: try nested.decode(String.self, forKey: .ref),
                 verifyMode: try nested.decode(String.self, forKey: .verifyMode)
+            )
+        case .scaffold:
+            let nested = try container.nestedContainer(keyedBy: ScaffoldKeys.self, forKey: .scaffold)
+            self = .scaffold(
+                name: try nested.decode(String.self, forKey: .name),
+                template: try nested.decodeIfPresent(String.self, forKey: .template) ?? "blank"
             )
         }
     }
@@ -284,7 +301,7 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
         case let .connect(name):
             var nested = container.nestedContainer(keyedBy: ConnectKeys.self, forKey: .connect)
             try nested.encode(name, forKey: .name)
-        case let .launch(draft, excludedFeatures, changedOnly):
+        case let .launch(draft, excludedFeatures, changedOnly, appearances, locales):
             var nested = container.nestedContainer(keyedBy: LaunchKeys.self, forKey: .launch)
             try nested.encode(draft, forKey: .draft)
             if !excludedFeatures.isEmpty {
@@ -293,11 +310,21 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
             if changedOnly {
                 try nested.encode(changedOnly, forKey: .changedOnly)
             }
+            if !appearances.isEmpty {
+                try nested.encode(appearances, forKey: .appearances)
+            }
+            if !locales.isEmpty {
+                try nested.encode(locales, forKey: .locales)
+            }
         case let .syncUpstream(upstream, ref, verifyMode):
             var nested = container.nestedContainer(keyedBy: SyncUpstreamKeys.self, forKey: .syncUpstream)
             try nested.encode(upstream, forKey: .upstream)
             try nested.encode(ref, forKey: .ref)
             try nested.encode(verifyMode, forKey: .verifyMode)
+        case let .scaffold(name, template):
+            var nested = container.nestedContainer(keyedBy: ScaffoldKeys.self, forKey: .scaffold)
+            try nested.encode(name, forKey: .name)
+            try nested.encode(template, forKey: .template)
         }
     }
 
@@ -309,6 +336,7 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
         case .connect: GitHubBuildClient.connectWorkflow
         case .launch: GitHubBuildClient.launchWorkflow
         case .syncUpstream: GitHubBuildClient.syncUpstreamWorkflow
+        case .scaffold: GitHubBuildClient.newFeatureWorkflow
         }
     }
 
@@ -322,7 +350,16 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
     var takesScreenshots: Bool {
         switch self {
         case .migrate, .launch: true
-        case .add, .update, .remove, .inspect, .connect, .syncUpstream: false
+        case .add, .update, .remove, .inspect, .connect, .syncUpstream, .scaffold: false
+        }
+    }
+
+    /// The draft name if this operation migrated or launch-checked a draft.
+    var draftNameForConnect: String? {
+        switch self {
+        case let .migrate(_, _, _, name) where !name.isEmpty: return name
+        case let .launch(draft, _, _, _, _) where !draft.isEmpty: return draft
+        default: return nil
         }
     }
 
@@ -335,6 +372,7 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
         case .connect: "Connect Draft"
         case .launch: "Launch check"
         case .syncUpstream: "Sync Upstream"
+        case .scaffold: "New Feature"
         }
     }
 
@@ -352,7 +390,7 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
             return ["repository": repository, "ref": ref, "path": path, "name": name]
         case let .connect(name):
             return ["name": name]
-        case let .launch(draft, excludedFeatures, changedOnly):
+        case let .launch(draft, excludedFeatures, changedOnly, appearances, locales):
             var result: [String: String] = [:]
             if !draft.isEmpty {
                 // A draft is opened even while `check` still reports findings; the report lists them.
@@ -368,9 +406,17 @@ public enum FeatureImportOperation: Codable, Equatable, Sendable {
             if !excluded.isEmpty {
                 result["exclude_features"] = excluded.joined(separator: ",")
             }
+            if !appearances.isEmpty {
+                result["appearances"] = appearances.joined(separator: ",")
+            }
+            if !locales.isEmpty {
+                result["locales"] = locales.joined(separator: ",")
+            }
             return result
         case let .syncUpstream(upstream, ref, verifyMode):
             return ["upstream": upstream, "upstream_ref": ref, "verify_mode": verifyMode]
+        case let .scaffold(name, template):
+            return ["name": name, "template": template]
         }
     }
 }
@@ -436,6 +482,8 @@ public struct GitHubBuildClient: Sendable {
     public static let connectWorkflow = "connect-draft.yml"
     public static let launchWorkflow = "smoke-test.yml"
     public static let syncUpstreamWorkflow = "sync-upstream.yml"
+    public static let newFeatureWorkflow = "new-feature.yml"
+    public static let catalogFile = "docs/catalog.json"
     public static let ipaName = "JibunKit.ipa"
     public static let importsFile = "JibunKitImports.json"
     /// The Feature workflows print the tool's output between these lines.
@@ -495,6 +543,161 @@ public struct GitHubBuildClient: Sendable {
 
     public func run(id: Int) async throws -> BuildRun {
         try decode(BuildRun.self, from: try await send(path: "actions/runs/\(id)"))
+    }
+
+    /// Reads the active job's step progress so Builder can show a progress bar
+    /// and the current step name instead of an opaque spinner.
+    public func runProgress(runID: Int) async throws -> WorkflowStepProgress? {
+        struct JobsResponse: Decodable {
+            struct Step: Decodable {
+                let name: String
+                let status: String
+            }
+            struct Job: Decodable {
+                let name: String
+                let status: String
+                let steps: [Step]?
+            }
+            let jobs: [Job]
+        }
+        let response = try decode(JobsResponse.self, from: try await send(path: "actions/runs/\(runID)/jobs"))
+        let activeJob = response.jobs.first(where: { $0.status == "in_progress" })
+            ?? response.jobs.last(where: { $0.status == "completed" })
+            ?? response.jobs.first
+        guard let job = activeJob else { return nil }
+        let steps = job.steps ?? []
+        let completed = steps.filter { $0.status == "completed" }.count
+        let current = steps.first(where: { $0.status == "in_progress" })?.name
+        return WorkflowStepProgress(
+            jobName: job.name,
+            currentStepName: current,
+            completedSteps: completed,
+            totalSteps: steps.count
+        )
+    }
+
+    /// Checks repository reachability, branch existence, and available JibunKit
+    /// workflows so setup issues are diagnosed visually inside Builder.
+    public func diagnoseRepository() async -> RepositoryDiagnostics {
+        do {
+            _ = try await send(path: "branches/\(repository.branch)")
+        } catch BuildClientError.invalidToken {
+            return RepositoryDiagnostics(
+                repositoryReachable: false,
+                branchReachable: false,
+                availableWorkflows: [],
+                errorMessage: BuildClientError.invalidToken.localizedDescription
+            )
+        } catch let error as BuildClientError {
+            return RepositoryDiagnostics(
+                repositoryReachable: false,
+                branchReachable: false,
+                availableWorkflows: [],
+                errorMessage: error.localizedDescription
+            )
+        } catch {
+            return RepositoryDiagnostics(
+                repositoryReachable: false,
+                branchReachable: false,
+                availableWorkflows: [],
+                errorMessage: error.localizedDescription
+            )
+        }
+
+        struct ContentEntry: Decodable { let name: String; let type: String }
+        do {
+            let data = try await send(
+                path: "contents/.github/workflows",
+                query: [URLQueryItem(name: "ref", value: repository.branch)]
+            )
+            let files = try decode([ContentEntry].self, from: data)
+                .filter { $0.type == "file" }
+                .map(\.name)
+            return RepositoryDiagnostics(
+                repositoryReachable: true,
+                branchReachable: true,
+                availableWorkflows: Set(files)
+            )
+        } catch {
+            return RepositoryDiagnostics(
+                repositoryReachable: true,
+                branchReachable: true,
+                availableWorkflows: [],
+                errorMessage: error.localizedDescription
+            )
+        }
+    }
+
+    /// Lists GitHub repositories the current token can access so users can pick
+    /// a repository instead of typing `OWNER/REPO` by hand.
+    public func accessibleRepositories() async throws -> [UserRepositorySummary] {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "api.github.com"
+        components.path = "/user/repos"
+        components.queryItems = [
+            URLQueryItem(name: "sort", value: "updated"),
+            URLQueryItem(name: "per_page", value: "30"),
+        ]
+        guard let url = components.url else { throw BuildClientError.invalidResponse }
+        let request = authorized(URLRequest(url: url))
+        let (data, response) = try await transport.data(for: request, followRedirects: true)
+        try check(response, data: data)
+        return try decode([UserRepositorySummary].self, from: data)
+    }
+
+    /// Checks whether a target GitHub repository already contains a
+    /// `JibunKitFeature.json` manifest at the given subdirectory path.
+    public func detectRepositoryKind(_ target: BuildRepository, path: String = "") async -> RepositoryKindDetection {
+        let trimmedPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let suggested = RepositoryKindDetection.suggestFeatureName(
+            from: trimmedPath.isEmpty ? target.name : trimmedPath
+        )
+        let manifestPath = trimmedPath.isEmpty ? "JibunKitFeature.json" : "\(trimmedPath)/JibunKitFeature.json"
+        var query: [URLQueryItem] = []
+        if !target.branch.isEmpty {
+            query.append(URLQueryItem(name: "ref", value: target.branch))
+        }
+        struct Manifest: Decodable { let id: String? }
+        do {
+            let data = try await send(
+                path: "contents/\(manifestPath)",
+                query: query,
+                accept: "application/vnd.github.raw+json",
+                in: target
+            )
+            let manifest = try? decode(Manifest.self, from: data)
+            return .jibunkitFeature(id: manifest?.id, suggestedName: suggested)
+        } catch BuildClientError.notFound {
+            // Confirm whether the repository itself is readable; if so, treat it as a standard app repo.
+            let dirPath = trimmedPath.isEmpty ? "contents" : "contents/\(trimmedPath)"
+            do {
+                _ = try await send(path: dirPath, query: query, in: target)
+                return .standardApp(suggestedName: suggested)
+            } catch {
+                return .unknown(suggestedName: suggested)
+            }
+        } catch {
+            return .unknown(suggestedName: suggested)
+        }
+    }
+
+    /// Fetches curated Features from `docs/catalog.json` on the given repository
+    /// (typically upstream JibunKit or the derived host itself).
+    public func fetchCatalog(from source: BuildRepository) async throws -> [CatalogFeature] {
+        struct CatalogDocument: Decodable { let features: [CatalogFeature] }
+        let data: Data
+        do {
+            data = try await send(
+                path: "contents/\(Self.catalogFile)",
+                query: [URLQueryItem(name: "ref", value: source.branch)],
+                accept: "application/vnd.github.raw+json",
+                in: source
+            )
+        } catch BuildClientError.notFound {
+            return []
+        }
+        return try decode(CatalogDocument.self, from: data).features
     }
 
     /// Writes the run's IPA to `destination`.

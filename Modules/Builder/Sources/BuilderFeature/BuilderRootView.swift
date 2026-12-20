@@ -18,15 +18,19 @@ public struct BuilderRootView: View {
 
     public var body: some View {
         Form {
-            buildSection
             if model.isConfigured {
+                buildSection
                 featuresSection
                 if model.comparesWithUpstream {
                     upstreamSection
                 }
             } else {
+                onboardingSection
                 RepositorySettingsFields(model: model) {
-                    Task { await model.refresh() }
+                    Task {
+                        await model.refresh()
+                        await model.runDiagnostics()
+                    }
                 }
             }
             if let message = model.message {
@@ -96,6 +100,36 @@ public struct BuilderRootView: View {
         }
     }
 
+    @ViewBuilder private var onboardingSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label {
+                    Text("Set Up Cloud Builds", bundle: .module)
+                        .font(.headline)
+                } icon: {
+                    Image(systemName: "hammer.circle.fill")
+                        .foregroundStyle(.blue)
+                }
+                Text("Build your personal JibunKit IPA on GitHub Actions without a Mac, then install it with SideStore.", bundle: .module)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("1. Create your private JibunKit repository on GitHub.", bundle: .module)
+                    Text("2. Enter OWNER/REPO below and tap Create a Token on GitHub.", bundle: .module)
+                    Text("3. Paste the token and tap Save to check the connection.", bundle: .module)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            if let guideURL = URL(string: "https://github.com/y-aplus/JibunKit#quick-start") {
+                Link(destination: guideURL) {
+                    Label { Text("Open Setup Guide", bundle: .module) } icon: { Image(systemName: "book") }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var buildSection: some View {
         Section {
             if let newer = model.newerBuild, model.canUseNewerBuild {
@@ -120,6 +154,7 @@ public struct BuilderRootView: View {
                 } label: {
                     Label { Text("Install with SideStore", bundle: .module) } icon: { Image(systemName: "arrow.down.app") }
                 }
+                .buttonStyle(.borderedProminent)
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("builder.installWithSideStore")
             }
@@ -134,10 +169,18 @@ public struct BuilderRootView: View {
                 }
                 .disabled(model.isWorking)
             }
-            Button { requestBuild() } label: { Text("Build the IPA", bundle: .module) }
-                .buttonStyle(.borderedProminent)
+            if model.installableRun != nil {
+                Button { requestBuild() } label: {
+                    Label { Text("Build the IPA", bundle: .module) } icon: { Image(systemName: "hammer") }
+                }
                 .disabled(!model.canBuild)
                 .accessibilityIdentifier("builder.build")
+            } else {
+                Button { requestBuild() } label: { Text("Build the IPA", bundle: .module) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.canBuild)
+                    .accessibilityIdentifier("builder.build")
+            }
         } footer: {
             buildFooter
         }
@@ -182,13 +225,23 @@ public struct BuilderRootView: View {
                     .foregroundStyle(.secondary)
             }
         case .running(let run):
-            HStack {
-                ProgressView()
-                Text("Building", bundle: .module)
-                Spacer()
-                Text(run.createdAt, style: .timer)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    ProgressView()
+                    Text("Building", bundle: .module)
+                    Spacer()
+                    Text(run.createdAt, style: .timer)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                if let step = model.buildStepProgress, step.totalSteps > 0 {
+                    ProgressView(value: step.fractionCompleted)
+                    if let name = step.currentStepName {
+                        Text(verbatim: "\(step.completedSteps)/\(step.totalSteps) · \(name)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             Link(destination: run.htmlURL) { Text("Open on GitHub", bundle: .module) }
         case .finished(let run):
@@ -221,7 +274,16 @@ public struct BuilderRootView: View {
             }
             .accessibilityIdentifier("builder.features")
             if let request = model.state.importRequest, !request.operation.isUpstreamSync {
-                ImportStatusView(request: request, screenshots: model.screenshots)
+                ImportStatusView(
+                    request: request,
+                    stepProgress: model.importStepProgress,
+                    screenshots: model.screenshots,
+                    repositorySlug: model.state.repository?.slug ?? "",
+                    canConnectDraft: model.canImport,
+                    onConnectDraft: { draftName in
+                        Task { await model.startImport(.connect(name: draftName)) }
+                    }
+                )
             }
         }
     }
@@ -239,7 +301,14 @@ public struct BuilderRootView: View {
                     }
                 }
                 if let request = model.state.importRequest, request.operation.isUpstreamSync {
-                    ImportStatusView(request: request, screenshots: [])
+                    ImportStatusView(
+                        request: request,
+                        stepProgress: model.importStepProgress,
+                        screenshots: [],
+                        repositorySlug: model.state.repository?.slug ?? "",
+                        canConnectDraft: false,
+                        onConnectDraft: nil
+                    )
                 }
             }
             .accessibilityIdentifier("builder.upstream")
@@ -274,7 +343,14 @@ public struct BuilderRootView: View {
                     }
                 }
                 if let request = model.state.importRequest, request.operation.isUpstreamSync {
-                    ImportStatusView(request: request, screenshots: [])
+                    ImportStatusView(
+                        request: request,
+                        stepProgress: model.importStepProgress,
+                        screenshots: [],
+                        repositorySlug: model.state.repository?.slug ?? "",
+                        canConnectDraft: false,
+                        onConnectDraft: nil
+                    )
                 }
             } header: {
                 Text("upstream: \(model.upstream.slug)", bundle: .module)
@@ -321,264 +397,14 @@ public struct BuilderRootView: View {
             return String(localized: "Migrate \(name)", bundle: .module)
         case let .connect(name):
             return String(localized: "Connect \(name)", bundle: .module)
-        case let .launch(draft, _, _):
+        case let .launch(draft, _, _, _, _):
             return draft.isEmpty ? String(localized: "Simulator check", bundle: .module)
                                  : String(localized: "Simulator check of \(draft)", bundle: .module)
         case .syncUpstream:
             return String(localized: "Sync upstream", bundle: .module)
+        case let .scaffold(name, _):
+            return String(localized: "Create \(name)", bundle: .module)
         }
-    }
-}
-
-/// Manages which apps are included in builds, imported Features, drafts and Simulator checks.
-private struct BuilderFeaturesView: View {
-    @Bindable var model: BuilderModel
-    @State private var showingImportForm = false
-    @State private var removing: ImportedFeature?
-    @State private var removingDraft: DraftFeature?
-
-    var body: some View {
-        Form {
-            Section {
-                ForEach(model.buildableFeatures) { feature in
-                    if feature.isRequired {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: feature.name)
-                                Text(verbatim: feature.id).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "lock.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityIdentifier("builder.feature.\(feature.id)")
-                    } else {
-                        Toggle(isOn: Binding(
-                            get: { model.isIncluded(feature) },
-                            set: { model.setIncluded($0, for: feature) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: feature.name)
-                                HStack(spacing: 4) {
-                                    Text(verbatim: feature.id)
-                                    if feature.isBundled {
-                                        Text(verbatim: "·")
-                                        Text("Bundled", bundle: .module)
-                                    }
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityIdentifier("builder.feature.\(feature.id)")
-                    }
-                }
-            } header: {
-                Text("Included in Build", bundle: .module)
-            } footer: {
-                Text("Unselected apps are omitted from the next IPA build.", bundle: .module)
-            }
-
-            Section {
-                if let request = model.state.importRequest, !request.operation.isUpstreamSync {
-                    ImportStatusView(request: request, screenshots: model.screenshots)
-                }
-                ForEach(model.imported) { feature in
-                    Menu {
-                        Button { Task { await model.startImport(.update(name: feature.name, ref: "")) } } label: {
-                            Label { Text("Update", bundle: .module) } icon: { Image(systemName: "arrow.triangle.2.circlepath") }
-                        }
-                        Button(role: .destructive) { removing = feature } label: {
-                            Label { Text("Remove", bundle: .module) } icon: { Image(systemName: "trash") }
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: feature.name).foregroundStyle(.primary)
-                            Text(verbatim: feature.path.isEmpty ? feature.repository : "\(feature.repository) · \(feature.path)")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(verbatim: "\(BuilderRootView.refLabel(feature.ref)) · \(feature.commit.prefix(7))")
-                                .font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(!model.canImport)
-                }
-                ForEach(model.drafts) { draft in
-                    Menu {
-                        Button { Task { await model.startImport(.connect(name: draft.name)) } } label: {
-                            Label { Text("Connect", bundle: .module) } icon: { Image(systemName: "link") }
-                        }
-                        Button {
-                            Task {
-                                await model.startImport(.launch(
-                                    draft: draft.name,
-                                    excludedFeatures: model.activeExcludedFeatureIDs
-                                ))
-                            }
-                        } label: {
-                            Label { Text("Open in the Simulator", bundle: .module) } icon: { Image(systemName: "iphone") }
-                        }
-                        if let repository = model.state.repository,
-                           let report = URL(string: "https://github.com/\(repository.slug)/blob/\(repository.branch)/Modules/\(draft.name)/MIGRATION.md") {
-                            Link(destination: report) {
-                                Label { Text("Open the Report on GitHub", bundle: .module) } icon: { Image(systemName: "doc.text") }
-                            }
-                        }
-                        Button(role: .destructive) { removingDraft = draft } label: {
-                            Label { Text("Remove", bundle: .module) } icon: { Image(systemName: "trash") }
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: draft.name).foregroundStyle(.primary)
-                            Text("Draft, not connected", bundle: .module).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(!model.canImport)
-                }
-                Button { showingImportForm = true } label: { Text("Import a Feature", bundle: .module) }
-                    .disabled(!model.canImport)
-                    .accessibilityIdentifier("builder.import")
-            } header: {
-                Text("Features from Other Repositories", bundle: .module)
-            } footer: {
-                Text("Changes are committed to the branch. Build the IPA to apply them.", bundle: .module)
-            }
-
-            Section {
-                Button {
-                    Task {
-                        await model.startImport(.launch(
-                            draft: "",
-                            excludedFeatures: model.activeExcludedFeatureIDs,
-                            changedOnly: true
-                        ))
-                    }
-                } label: {
-                    Text("Open Changed Mini Apps in the Simulator", bundle: .module)
-                }
-                .disabled(!model.canImport)
-                .accessibilityIdentifier("builder.launchChanged")
-
-                Button {
-                    Task {
-                        await model.startImport(.launch(
-                            draft: "",
-                            excludedFeatures: model.activeExcludedFeatureIDs,
-                            changedOnly: false
-                        ))
-                    }
-                } label: {
-                    Text("Open All Included Mini Apps in the Simulator", bundle: .module)
-                }
-                .disabled(!model.canImport)
-                .accessibilityIdentifier("builder.launch")
-            }
-        }
-        .navigationTitle(Text("Apps & Features", bundle: .module))
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.refresh() }
-        .sheet(isPresented: $showingImportForm) {
-            ImportFeatureForm { operation in Task { await model.startImport(operation) } }
-        }
-        .confirmationDialog(Text("Remove the Imported Feature?", bundle: .module),
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { feature in
-            Button(role: .destructive) {
-                Task { await model.startImport(.remove(name: feature.name)) }
-            } label: { Text("Remove", bundle: .module) }
-        } message: { feature in
-            Text("Deletes Modules/\(feature.name) on GitHub. Delete its local data in Manage Mini Apps first if needed.",
-                 bundle: .module)
-        }
-        .confirmationDialog(Text("Remove the Draft?", bundle: .module),
-                            isPresented: Binding(get: { removingDraft != nil }, set: { if !$0 { removingDraft = nil } }),
-                            titleVisibility: .visible, presenting: removingDraft) { draft in
-            Button(role: .destructive) {
-                Task { await model.startImport(.remove(name: draft.name)) }
-            } label: { Text("Remove", bundle: .module) }
-        } message: { draft in
-            Text("Deletes Modules/\(draft.name) on GitHub.", bundle: .module)
-        }
-    }
-}
-
-private struct ImportStatusView: View {
-    let request: ImportRequest
-    let screenshots: [LaunchScreenshot]
-
-    var body: some View {
-        let title = BuilderRootView.title(of: request.operation)
-        switch request.progress {
-        case .none:
-            EmptyView()
-        case .waiting:
-            HStack {
-                ProgressView()
-                Text("\(title): waiting", bundle: .module)
-            }
-        case .running(let run):
-            HStack {
-                ProgressView()
-                Text("\(title): running", bundle: .module)
-            }
-            Link(destination: run.htmlURL) { Text("Open on GitHub", bundle: .module) }
-        case .finished(let run):
-            if run.succeeded {
-                Label { Text("\(title): done", bundle: .module) } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                }
-            } else {
-                Label { Text("\(title): failed", bundle: .module) } icon: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-                }
-                Link(destination: run.htmlURL) { Text("Open on GitHub", bundle: .module) }
-            }
-            if let report = request.report, !report.isEmpty {
-                DisclosureGroup {
-                    Text(verbatim: report).font(.caption.monospaced()).textSelection(.enabled)
-                } label: {
-                    Text("Report", bundle: .module)
-                }
-            } else if request.report == nil {
-                Text("Report not ready. Pull to refresh.", bundle: .module)
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if !screenshots.isEmpty {
-                screenshotStrip
-            }
-        }
-    }
-
-    private var screenshotStrip: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 12) {
-                ForEach(screenshots) { screenshot in
-                    VStack(spacing: 4) {
-                        if let image = UIImage(data: screenshot.data) {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: 320)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                        if screenshot.name == "home" {
-                            Text("Mini app list", bundle: .module).font(.caption)
-                        } else if screenshot.name.hasPrefix("home-") {
-                            let variant = screenshot.name.dropFirst("home-".count)
-                            HStack(spacing: 4) {
-                                Text("Mini app list", bundle: .module)
-                                Text(verbatim: "(\(variant))")
-                            }
-                            .font(.caption)
-                        } else {
-                            Text(verbatim: screenshot.name).font(.caption)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
-        .accessibilityIdentifier("builder.screenshots")
     }
 }
 
@@ -636,9 +462,49 @@ private struct BuilderSettingsSheet: View {
         NavigationStack { // jibunkit: allow navigation-stack
             Form {
                 RepositorySettingsFields(model: model) {
-                    Task { await model.refresh() }
+                    Task {
+                        await model.refresh()
+                        await model.runDiagnostics()
+                    }
                     dismiss()
                 }
+                Section {
+                    Button {
+                        Task { await model.runDiagnostics() }
+                    } label: {
+                        HStack {
+                            if model.isDiagnosing {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "stethoscope")
+                            }
+                            Text("Test Connection & Workflows", bundle: .module)
+                        }
+                    }
+                    .disabled(!model.isConfigured || model.isDiagnosing)
+                    .accessibilityIdentifier("builder.diagnostics")
+
+                    if let diag = model.diagnostics {
+                        diagnosticRow(ok: diag.repositoryReachable && diag.branchReachable,
+                                      label: String(localized: "Repository & Branch Access", bundle: .module))
+                        diagnosticRow(ok: diag.hasQuickBuild,
+                                      label: String(localized: "Build IPA Workflow", bundle: .module))
+                        diagnosticRow(ok: diag.hasImport && diag.hasMigrate,
+                                      label: String(localized: "Import & Migrate Workflows", bundle: .module))
+                        diagnosticRow(ok: diag.hasLaunchCheck,
+                                      label: String(localized: "Simulator Preview Workflow", bundle: .module))
+                        diagnosticRow(ok: diag.hasSyncUpstream,
+                                      label: String(localized: "Sync Upstream Workflow", bundle: .module))
+                        if let error = diag.errorMessage {
+                            Text(verbatim: error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                } header: {
+                    Text("Connection Diagnostics", bundle: .module)
+                }
+
                 Section {
                     Button { showingShortcutGuide = true } label: {
                         Label { Text("SideStore Shortcut Setup", bundle: .module) } icon: { Image(systemName: "square.stack.3d.up") }
@@ -660,6 +526,15 @@ private struct BuilderSettingsSheet: View {
             .sheet(isPresented: $showingShortcutGuide) {
                 ShortcutSetupSheet(errorMessage: nil)
             }
+        }
+    }
+
+    private func diagnosticRow(ok: Bool, label: String) -> some View {
+        HStack {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(ok ? .green : .orange)
+            Text(verbatim: label)
+                .font(.subheadline)
         }
     }
 }
@@ -685,6 +560,7 @@ private struct ShortcutSetupSheet: View {
 private struct ShortcutSetupForm: View {
     let errorMessage: String?
     @State private var copied = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Form {
@@ -708,6 +584,13 @@ private struct ShortcutSetupForm: View {
                 } label: {
                     Text(verbatim: BuiltIPA.shortcutName).font(.headline)
                 }
+                if let shortcutsURL = URL(string: "shortcuts://create-shortcut") {
+                    Button {
+                        openURL(shortcutsURL)
+                    } label: {
+                        Label { Text("Open Shortcuts App", bundle: .module) } icon: { Image(systemName: "arrow.up.forward.app") }
+                    }
+                }
             } header: {
                 Text("Shortcut Name", bundle: .module)
             }
@@ -721,77 +604,5 @@ private struct ShortcutSetupForm: View {
             }
         }
     }
-}
-
-/// Asks for a repository to copy a Feature from, or to check. `OWNER/REPO` means GitHub.
-private struct ImportFeatureForm: View {
-    let onImport: (FeatureImportOperation) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var repository = ""
-    @State private var ref = ""
-    @State private var path = ""
-    @State private var name = ""
-
-    var body: some View {
-        NavigationStack { // jibunkit: allow navigation-stack
-            Form {
-                Section {
-                    TextField(String(localized: "https://github.com/OWNER/REPO", bundle: .module), text: $repository)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("builder.import.repository")
-                } header: {
-                    Text("Repository", bundle: .module)
-                }
-                Section {
-                    TextField(String(localized: "Branch, tag or commit", bundle: .module), text: $ref)
-                    TextField(String(localized: "Directory in the repository", bundle: .module), text: $path)
-                    TextField(String(localized: "Name under Modules", bundle: .module), text: $name)
-                } header: {
-                    Text("Optional", bundle: .module)
-                }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                Section {
-                    Button {
-                        onImport(.inspect(repository: repositoryURL, ref: trimmed(ref), path: trimmed(path)))
-                        dismiss()
-                    } label: { Text("Check Compatibility", bundle: .module) }
-                        .disabled(repositoryURL.isEmpty)
-                        .accessibilityIdentifier("builder.inspect")
-                    Button {
-                        onImport(.migrate(repository: repositoryURL, ref: trimmed(ref), path: trimmed(path), name: trimmed(name)))
-                        dismiss()
-                    } label: { Text("Migrate the App", bundle: .module) }
-                        .disabled(repositoryURL.isEmpty || trimmed(name).isEmpty)
-                        .accessibilityIdentifier("builder.migrate")
-                } footer: {
-                    Text("Check Compatibility commits nothing. Migrate imports an iOS app as a draft (requires a name).",
-                         bundle: .module)
-                }
-            }
-            .navigationTitle(Text("Import a Feature", bundle: .module))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text("Cancel", bundle: .module) }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        onImport(.add(repository: repositoryURL, ref: trimmed(ref), path: trimmed(path), name: trimmed(name)))
-                        dismiss()
-                    } label: { Text("Import", bundle: .module) }
-                        .disabled(repositoryURL.isEmpty)
-                }
-            }
-        }
-    }
-
-    private var repositoryURL: String {
-        BuildRepository(slug: repository, branch: "main").map { "https://github.com/\($0.slug)" } ?? trimmed(repository)
-    }
-
-    private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 #endif

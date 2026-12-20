@@ -244,6 +244,19 @@ class JibunKitFeatureTests(unittest.TestCase):
         self.assertIsNone(re.search(r'Print :CFBundle(?:ShortVersionString|Version).*=\s*[0-9]', workflow))
         self.assertIsNone(re.search(r'verify-p1-device-ipa\.py.*--(?:version|build)\s+[0-9]', workflow))
 
+    def testStarterTemplatesScaffoldAndPassCheck(self):
+        for template, name, marker in [
+            ('swiftdata', 'Journal', 'MiniAppFiles.shared(context: context)'),
+            ('api', 'FeedReader', 'URLSession(configuration: .ephemeral)'),
+        ]:
+            with self.subTest(template=template):
+                module = MODULE.new(self.root, name, run_sync=True, template=template)
+                findings = MODULE.check([module])
+                self.assertEqual(findings, [])
+                integration = (module / 'Integration' / f'{name}MiniApp.swift').read_text(encoding='utf-8')
+                view = (module / 'Sources' / f'{name}Feature' / f'{name}RootView.swift').read_text(encoding='utf-8')
+                self.assertTrue(marker in integration or marker in view)
+
 
 if __name__ == '__main__':
     unittest.main()

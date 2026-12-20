@@ -471,22 +471,248 @@ def render_template(text, name, source):
     return text
 
 
-def new(root, name, run_sync=True):
+def new(root, name, run_sync=True, template="blank"):
     require(NAME_PATTERN.fullmatch(name),
             "Use a Swift type name that starts with an uppercase letter and contains only letters and digits")
+    require(template in ("blank", "swiftdata", "api"),
+            f"Unsupported template {template!r}; choose blank, swiftdata, or api")
     module = root / "Modules" / name
     require(not module.exists(), f"{module.relative_to(root).as_posix()} already exists")
     rendered = []
-    for path, template in template_items(root):
-        source = root / TEMPLATE / template
+    for path, tmpl in template_items(root):
+        source = root / TEMPLATE / tmpl
         rendered.append((root / path.replace("\\(name)", name),
                          render_template(source.read_text(encoding="utf-8"), name, source.as_posix())))
     for target, text in rendered:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(text.encode("utf-8"))
+    if template == "swiftdata":
+        _apply_swiftdata_template(module, name)
+    elif template == "api":
+        _apply_api_template(module, name)
     if run_sync:
         sync(root)
     return module
+
+
+def _apply_swiftdata_template(module, name):
+    feature_id = name.lower()
+    view_path = module / "Sources" / f"{name}Feature" / f"{name}RootView.swift"
+    view_path.write_text(f"""#if os(iOS)
+import Foundation
+import SwiftData
+import SwiftUI
+
+@Model
+public final class {name}Entry {{
+    public var title: String
+    public var createdAt: Date
+
+    public init(title: String, createdAt: Date = Date()) {{
+        self.title = title
+        self.createdAt = createdAt
+    }}
+}}
+
+public struct {name}RootView: View {{
+    private let container: ModelContainer?
+    private let setupError: String?
+
+    public init(storeDirectory: URL? = nil) {{
+        do {{
+            let config: ModelConfiguration
+            if let storeDirectory {{
+                try FileManager.default.createDirectory(at: storeDirectory, withIntermediateDirectories: true)
+                let storeURL = storeDirectory.appendingPathComponent("{feature_id}.store")
+                config = ModelConfiguration("{name}Store", url: storeURL)
+            }} else {{
+                config = ModelConfiguration(isStoredInMemoryOnly: true)
+            }}
+            self.container = try ModelContainer(for: {name}Entry.self, configurations: config)
+            self.setupError = nil
+        }} catch {{
+            self.container = nil
+            self.setupError = error.localizedDescription
+        }}
+    }}
+
+    public var body: some View {{
+        if let container {{
+            {name}ListContent()
+                .modelContainer(container)
+        }} else {{
+            ContentUnavailableView(
+                "Storage Unavailable",
+                systemImage: "exclamationmark.triangle",
+                description: Text(setupError ?? "Could not open local storage.")
+            )
+        }}
+    }}
+}}
+
+private struct {name}ListContent: View {{
+    @Environment(\\.modelContext) private var context
+    @Query(sort: \\{name}Entry.createdAt, order: .reverse) private var entries: [{name}Entry]
+    @State private var draftTitle = ""
+
+    var body: some View {{
+        List {{
+            Section {{
+                HStack {{
+                    TextField("New item", text: $draftTitle)
+                    Button("Add") {{
+                        let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !title.isEmpty else {{ return }}
+                        context.insert({name}Entry(title: title))
+                        draftTitle = ""
+                    }}
+                    .disabled(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }}
+            }}
+            Section {{
+                if entries.isEmpty {{
+                    Text("No items yet.")
+                        .foregroundStyle(.secondary)
+                }} else {{
+                    ForEach(entries) {{ entry in
+                        VStack(alignment: .leading, spacing: 2) {{
+                            Text(entry.title)
+                            Text(entry.createdAt, style: .relative)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }}
+                    }}
+                    .onDelete {{ offsets in
+                        for index in offsets {{
+                            context.delete(entries[index])
+                        }}
+                    }}
+                }}
+            }}
+        }}
+    }}
+}}
+#endif
+""", encoding="utf-8")
+
+    integration_path = module / "Integration" / f"{name}MiniApp.swift"
+    integration_path.write_text(f"""#if os(iOS)
+import Foundation
+import JibunKitCore
+import {name}Feature
+
+/// Connects {name} to the JibunKit host using an owner-isolated SwiftData store directory.
+@MainActor
+enum {name}MiniApp {{
+    static let definition = MiniAppDefinition(
+        id: MiniAppID("{feature_id}"),
+        title: "{name}",
+        systemImage: "tray.full",
+        tintColorName: "indigo"
+    ) {{ context in
+        let directory = try? MiniAppFiles.shared(context: context).url(for: "SwiftData", createParent: true)
+        {name}RootView(storeDirectory: directory)
+    }}
+}}
+#endif
+""", encoding="utf-8")
+
+
+def _apply_api_template(module, name):
+    feature_id = name.lower()
+    view_path = module / "Sources" / f"{name}Feature" / f"{name}RootView.swift"
+    view_path.write_text(f"""#if os(iOS)
+import Foundation
+import SwiftUI
+
+public struct {name}RootView: View {{
+    @State private var endpoint = "https://api.github.com/zen"
+    @State private var responseText: String?
+    @State private var errorMessage: String?
+    @State private var isLoading = false
+
+    public init() {{}}
+
+    public var body: some View {{
+        Form {{
+            Section("Endpoint") {{
+                TextField("https://example.com/api", text: $endpoint)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button {{
+                    Task {{ await fetch() }}
+                }} label: {{
+                    if isLoading {{
+                        ProgressView()
+                    }} else {{
+                        Text("Fetch")
+                    }}
+                }}
+                .disabled(isLoading)
+            }}
+            if let responseText {{
+                Section("Response") {{
+                    Text(verbatim: responseText)
+                        .font(.callout.monospaced())
+                        .textSelection(.enabled)
+                }}
+            }}
+            if let errorMessage {{
+                Section("Error") {{
+                    Text(verbatim: errorMessage)
+                        .foregroundStyle(.red)
+                }}
+            }}
+        }}
+        .refreshable {{ await fetch() }}
+    }}
+
+    @MainActor
+    private func fetch() async {{
+        guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) else {{
+            errorMessage = "Enter a valid URL."
+            return
+        }}
+        isLoading = true
+        errorMessage = nil
+        defer {{ isLoading = false }}
+        let session = URLSession(configuration: .ephemeral)
+        defer {{ session.invalidateAndCancel() }}
+        do {{
+            let (data, response) = try await session.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {{
+                errorMessage = "HTTP \\(http.statusCode)"
+                return
+            }}
+            responseText = String(decoding: data, as: UTF8.self)
+        }} catch {{
+            errorMessage = error.localizedDescription
+        }}
+    }}
+}}
+#endif
+""", encoding="utf-8")
+
+    integration_path = module / "Integration" / f"{name}MiniApp.swift"
+    integration_path.write_text(f"""#if os(iOS)
+import JibunKitCore
+import {name}Feature
+
+/// Connects {name} to the JibunKit host.
+@MainActor
+enum {name}MiniApp {{
+    static let definition = MiniAppDefinition(
+        id: MiniAppID("{feature_id}"),
+        title: "{name}",
+        systemImage: "network",
+        tintColorName: "teal"
+    ) {{ _ in
+        {name}RootView()
+    }}
+}}
+#endif
+""", encoding="utf-8")
 
 
 # Features copied from other repositories. The copy under Modules/<Name> is
@@ -3811,6 +4037,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("new", help="Create Modules/<Name> and connect it")
     create.add_argument("--name", required=True)
+    create.add_argument("--template", choices=["blank", "swiftdata", "api"], default="blank",
+                        help="Starter template (default: blank)")
     create.add_argument("--no-sync", action="store_true", help="Create files only")
     update = commands.add_parser("sync", help="Regenerate ModuleFeatures.swift")
     update.add_argument("--check", action="store_true", help="Fail instead of writing when out of date")
@@ -3846,8 +4074,8 @@ def main(argv=None):
     root = args.root.resolve()
     try:
         if args.command == "new":
-            module = new(root, args.name, run_sync=not args.no_sync)
-            print(f"Created {module.relative_to(root).as_posix()}"
+            module = new(root, args.name, run_sync=not args.no_sync, template=args.template)
+            print(f"Created {module.relative_to(root).as_posix()} ({args.template} template)"
                   + ("" if args.no_sync else f" and updated {HELPER.as_posix()}"))
         elif args.command == "check":
             paths = [path.resolve() for path in args.paths] or sorted(

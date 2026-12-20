@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "updated": "2026-12-20",
+  "features": [
+    {
+      "id": "records",
+      "name": "Records",
+      "summary": "Reference mini app with owner-scoped files, attachments, schema migration, notifications, and backup/restore.",
+      "repository": "https://github.com/y-aplus/JibunKit",
+      "path": "Modules/Records",
+      "ref": "main",
+      "tags": ["reference", "files", "backup"]
+    }
+  ]
+}

@@ -24,8 +24,8 @@ permissions:
 
 jobs:
   build:
-    name: Xcode 26.6 (Release IPA)
-    runs-on: macos-26
+    name: Xcode 27.3 (Release IPA)
+    runs-on: xcode-27
     timeout-minutes: 30
     # The Feature code built here gets no write access and no secrets.
     permissions:

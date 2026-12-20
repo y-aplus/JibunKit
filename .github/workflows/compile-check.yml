@@ -44,8 +44,8 @@ permissions:
 
 jobs:
   build:
-    name: Xcode 26.6 (compile only)
-    runs-on: macos-26
+    name: Xcode 27.3 (compile only)
+    runs-on: xcode-27
     timeout-minutes: 20
     # The code compiled here may come from another repository; plugins and
     # macros run during the build, so this job has read access only.

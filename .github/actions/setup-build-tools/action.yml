@@ -5,7 +5,7 @@ inputs:
   xcode-version:
     description: Xcode version installed under /Applications/Xcode_<version>.app
     required: false
-    default: "26.6"
+    default: "27.3"
   tuist-version:
     description: Pinned Tuist version
     required: false

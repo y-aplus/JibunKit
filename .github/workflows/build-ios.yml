@@ -179,7 +179,7 @@ jobs:
   package-sdk-aliases:
     if: inputs.package_sdk_aliases_only
     name: Native Swift SDK module aliases
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     env:
       TUIST_VERSION: "4.207.0"
@@ -214,18 +214,19 @@ jobs:
           sim_id="$(python3 - "$RUNNER_TEMP/simulators.json" <<'PY'
           import json, os, sys
           devices = json.load(open(sys.argv[1]))['devices']
-          runtimes = [runtime for runtime in devices if 'iOS-26' in runtime]
+          preferred = [r for r in devices if 'SimRuntime.iOS-27-' in r and any(d['name'].startswith('iPhone') and d['isAvailable'] for d in devices[r])]
+          runtimes = preferred or [r for r in devices if 'SimRuntime.iOS-' in r and any(d['name'].startswith('iPhone') and d['isAvailable'] for d in devices[r])]
           requested = os.environ.get('REQUESTED_RUNTIME', '')
           if requested:
-              runtimes = [runtime for runtime in runtimes if runtime.endswith('iOS-' + requested.replace('.', '-'))]
+              runtimes = [r for r in devices if r.endswith('iOS-' + requested.replace('.', '-'))]
           if not runtimes:
               raise SystemExit('Requested iOS simulator runtime is not installed')
           runtime = max(runtimes, key=lambda value: tuple(map(int, value.split('iOS-')[1].split('-'))))
           candidates = [d for d in devices[runtime]
                         if d['name'].startswith('iPhone') and d['isAvailable']]
           if not candidates:
-              raise SystemExit('No available iOS 26 iPhone simulator')
-          candidates.sort(key=lambda d: (d['name'] != 'iPhone 16e', d['name']))
+              raise SystemExit('No available iOS iPhone simulator')
+          candidates.sort(key=lambda d: (d['name'] not in ('iPhone 17e', 'iPhone 17', 'iPhone 16e'), d['name']))
           print(candidates[0]['udid'])
           PY
           )"
@@ -256,7 +257,7 @@ jobs:
 
   build:
     if: ${{ !inputs.package_sdk_aliases_only }}
-    name: Xcode 26.6 (${{ matrix.lane }}${{ matrix.ui_shard != 'all' && format('-{0}', matrix.ui_shard) || '' }})
+    name: Xcode 27.3 (${{ matrix.lane }}${{ matrix.ui_shard != 'all' && format('-{0}', matrix.ui_shard) || '' }})
     strategy:
       fail-fast: false
       matrix:
@@ -264,7 +265,7 @@ jobs:
         # Focused and build-only calls retain the existing combined behavior.
         lane: ${{ fromJSON((inputs.generated_validation_only || inputs.split_generated_ui) && '["generated"]' || inputs.feature_validation && inputs.simulator_tests && !inputs.focused_ui_validation && inputs.ui_test_filter == '' && '["normal","generated"]' || '["combined"]') }}
         ui_shard: ${{ fromJSON(inputs.split_generated_ui && ((inputs.generated_ui_shard == 'network' || inputs.generated_ui_shard == 'web-management') && format('["{0}"]', inputs.generated_ui_shard) || '["network","web-management"]') || '["all"]') }}
-    runs-on: macos-26
+    runs-on: xcode-27
     # The 21 generated-host UI tests alone take about 50 minutes.
     timeout-minutes: ${{ matrix.lane == 'generated' && 90 || 45 }}
     env:
@@ -883,18 +884,19 @@ jobs:
           sim_id="$(python3 - "$RUNNER_TEMP/simulators.json" <<'PY'
           import json, os, sys
           devices = json.load(open(sys.argv[1]))['devices']
-          runtimes = [runtime for runtime in devices if 'iOS-26' in runtime]
+          preferred = [r for r in devices if 'SimRuntime.iOS-27-' in r and any(d['name'].startswith('iPhone') and d['isAvailable'] for d in devices[r])]
+          runtimes = preferred or [r for r in devices if 'SimRuntime.iOS-' in r and any(d['name'].startswith('iPhone') and d['isAvailable'] for d in devices[r])]
           requested = os.environ.get('REQUESTED_RUNTIME', '')
           if requested:
-              runtimes = [runtime for runtime in runtimes if runtime.endswith('iOS-' + requested.replace('.', '-'))]
+              runtimes = [r for r in devices if r.endswith('iOS-' + requested.replace('.', '-'))]
           if not runtimes:
               raise SystemExit('Requested iOS simulator runtime is not installed')
           runtime = max(runtimes, key=lambda value: tuple(map(int, value.split('iOS-')[1].split('-'))))
           candidates = [d for d in devices[runtime]
                         if d['name'].startswith('iPhone') and d['isAvailable']]
           if not candidates:
-              raise SystemExit('No available iOS 26 iPhone simulator')
-          candidates.sort(key=lambda d: (d['name'] != 'iPhone 16e', d['name']))
+              raise SystemExit('No available iOS iPhone simulator')
+          candidates.sort(key=lambda d: (d['name'] not in ('iPhone 17e', 'iPhone 17', 'iPhone 16e'), d['name']))
           print(candidates[0]['udid'])
           PY
           )"

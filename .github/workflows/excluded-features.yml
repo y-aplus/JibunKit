@@ -27,8 +27,8 @@ permissions:
 
 jobs:
   build:
-    name: Xcode 26.6 (TUIST_EXCLUDED_FEATURES matrix)
-    runs-on: macos-26
+    name: Xcode 27.3 (TUIST_EXCLUDED_FEATURES matrix)
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       TUIST_VERSION: "4.207.0"

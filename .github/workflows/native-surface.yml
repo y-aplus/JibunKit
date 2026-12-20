@@ -61,7 +61,7 @@ jobs:
       - name: Setup Xcode, Tuist and build caches
         uses: ./.github/actions/setup-build-tools
         with:
-          xcode-version: ${{ inputs.ios_major == '27' && '27.0' || '26.6' }}
+          xcode-version: ${{ inputs.ios_major == '27' && '27.3' || '26.6' }}
           tuist-version: ${{ env.TUIST_VERSION }}
           tuist-sha256: ${{ env.TUIST_SHA256 }}
           cache-scope: native-surface

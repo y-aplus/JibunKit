@@ -19,8 +19,8 @@ permissions:
 
 jobs:
   build:
-    name: Xcode 26.6 (notification extensions enabled)
-    runs-on: macos-26
+    name: Xcode 27.3 (notification extensions enabled)
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       TUIST_VERSION: "4.207.0"

@@ -155,3 +155,11 @@
 "Last Backup" = "前回のバックアップ";
 "Clear Selection" = "選択を解除";
 "Select All" = "すべて選択";
+"Add to Home Screen" = "ホーム画面に追加";
+"Create a 1×1 Home Screen icon using the Shortcuts app." = "ショートカットアプリを使って 1×1 のホーム画面アイコンを作成します。";
+"Create Shortcut" = "ショートカットを作成";
+"Copied the mini app name to the clipboard." = "ミニアプリ名をクリップボードにコピーしました。";
+"Steps" = "手順";
+"1. Tap Create Shortcut above to open the Shortcuts app." = "1. 上の「ショートカットを作成」をタップしてショートカットアプリを開きます。";
+"2. Search for JibunKit, add “Open Mini App”, and choose %@." = "2. 「JibunKit」を検索して「ミニアプリを開く」を追加し、%@ を選びます。";
+"3. Tap the shortcut’s Share or menu button and choose “Add to Home Screen”." = "3. ショートカットの共有（またはメニュー）から「ホーム画面に追加」を選びます。";

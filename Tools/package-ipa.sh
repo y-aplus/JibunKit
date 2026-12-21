@@ -54,6 +54,23 @@ app_id="$(plist_value "$app/Info.plist" CFBundleIdentifier)"
 version="$(plist_value "$app/Info.plist" CFBundleShortVersionString)"
 build="$(plist_value "$app/Info.plist" CFBundleVersion)"
 app_group="$(plist_value "$app/Info.plist" JibunKitAppGroup 2>/dev/null || true)"
+shopt -s nullglob
+# Optional monotonic suffix (e.g. GitHub run_number in quick-ipa.yml) so
+# overwrite installs advance CFBundleVersion and prompt iOS to rescan
+# AppIntents / Widget metadata without changing Project.swift.
+if [[ -n "${JIBUNKIT_BUILD_VERSION_SUFFIX:-}" ]]; then
+  if [[ ! "$JIBUNKIT_BUILD_VERSION_SUFFIX" =~ ^[0-9]+$ ]]; then
+    fail "JIBUNKIT_BUILD_VERSION_SUFFIX must be digits: $JIBUNKIT_BUILD_VERSION_SUFFIX"
+  fi
+  base_build="${build%%.*}"
+  next_build="${base_build}.${JIBUNKIT_BUILD_VERSION_SUFFIX}"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $next_build" "$app/Info.plist"
+  for appex in "$app"/PlugIns/*.appex; do
+    [[ -d "$appex" ]] || continue
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $next_build" "$appex/Info.plist"
+  done
+  build="$next_build"
+fi
 echo "app: $app_id $version ($build)"
 python3 Tools/verify-localized-info-plist.py GeneratedFeatureResources/App "$app"
 # On GitHub, record the run and commit that built the app, so Build can tell

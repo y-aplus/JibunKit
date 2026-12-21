@@ -73,6 +73,7 @@ struct MiniAppListScreen: View {
     @State private var launcherState = LauncherState()
     @State private var searchText = ""
     @State private var windowError: String?
+    @State private var shortcutGuideApp: MiniAppDefinition?
     @State private var editMode: EditMode = .inactive
     @State private var recentSnapshot: [MiniAppID] = MiniAppRegistry.recentUsage.ids
 
@@ -161,6 +162,9 @@ struct MiniAppListScreen: View {
         )) {
             Button("Close", role: .cancel) { windowError = nil }
         } message: { Text(windowError ?? "") }
+        .sheet(item: $shortcutGuideApp) { miniApp in
+            MiniAppShortcutSheet(miniApp: miniApp)
+        }
         .sheet(item: $navigation.hostSheet, onDismiss: navigation.hostSheetDidDismiss) { sheet in
             switch sheet {
             case .backup: BackupScreen(definitions: MiniAppRegistry.enabled,
@@ -313,21 +317,25 @@ struct MiniAppListScreen: View {
 
     private var gridLauncher: some View {
         let sections = orderedApps
-        let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+        let columns = [
+            GridItem(.flexible(), spacing: 12, alignment: .top),
+            GridItem(.flexible(), spacing: 12, alignment: .top),
+            GridItem(.flexible(), spacing: 12, alignment: .top),
+        ]
         return ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 if let failure = MiniAppRegistry.launchState.hostError {
                     Text("Setup at launch failed: \(failure)")
                         .foregroundStyle(.red)
                         .padding(.horizontal)
                 }
                 if !sections.pinned.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Text("Pinned")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
-                        LazyVGrid(columns: columns, spacing: 12) {
+                        LazyVGrid(columns: columns, spacing: 20) {
                             ForEach(sections.pinned) { miniApp in
                                 gridCard(for: miniApp)
                             }
@@ -335,14 +343,14 @@ struct MiniAppListScreen: View {
                     }
                 }
                 if !sections.others.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 14) {
                         if !sections.pinned.isEmpty {
                             Text("All Mini Apps")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 4)
                         }
-                        LazyVGrid(columns: columns, spacing: 12) {
+                        LazyVGrid(columns: columns, spacing: 20) {
                             ForEach(sections.others) { miniApp in
                                 gridCard(for: miniApp)
                             }
@@ -357,7 +365,9 @@ struct MiniAppListScreen: View {
                         .accessibilityIdentifier("focus.hidden")
                 }
             }
-            .padding()
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 32)
         }
         .background(Color(uiColor: .systemGroupedBackground))
     }
@@ -402,39 +412,45 @@ struct MiniAppListScreen: View {
     private func gridCard(for miniApp: MiniAppDefinition) -> some View {
         let isPinned = launcherState.isPinned(miniApp.id)
         return Button { navigation.open(miniApp.id) } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    iconBadge(for: miniApp, size: 42, cornerRadius: 11)
-                    Spacer(minLength: 0)
+            VStack(spacing: 8) {
+                ZStack(alignment: .topTrailing) {
+                    iconBadge(for: miniApp, size: 60, cornerRadius: 15)
                     if isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.orange, in: Circle())
+                            .offset(x: 5, y: -5)
                     }
                 }
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(spacing: 2) {
                     Text(verbatim: miniApp.title)
-                        .font(.headline)
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let subtitle = miniApp.subtitle, !subtitle.isEmpty {
                         Text(verbatim: subtitle)
-                            .font(.caption)
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
                     }
                     if let failure = MiniAppRegistry.launchState.errors[miniApp.id] {
                         Text("Preparation failed: \(failure)")
                             .font(.caption2)
                             .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
                             .lineLimit(2)
                     }
                 }
-                Spacer(minLength: 0)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("miniapp.\(miniApp.id.rawValue)")
@@ -452,6 +468,11 @@ struct MiniAppListScreen: View {
             } else {
                 Label("Pin", systemImage: "pin")
             }
+        }
+        Button {
+            shortcutGuideApp = miniApp
+        } label: {
+            Label("Add to Home Screen", systemImage: "plus.app")
         }
         if let url = MiniAppLink.url(for: miniApp.id) {
             Button {
@@ -487,6 +508,70 @@ struct MiniAppListScreen: View {
         case "cyan": .cyan
         case "red": .red
         default: .accentColor
+        }
+    }
+}
+
+private struct MiniAppShortcutSheet: View {
+    let miniApp: MiniAppDefinition
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var copiedName = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: miniApp.systemImage)
+                            .font(.title2)
+                            .foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: miniApp.title)
+                                .font(.headline)
+                            Text("Create a 1×1 Home Screen icon using the Shortcuts app.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    if let createURL = URL(string: "shortcuts://create-shortcut") {
+                        Button {
+                            UIPasteboard.general.string = miniApp.title
+                            copiedName = true
+                            openURL(createURL)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.up.forward.app")
+                                Text("Create Shortcut")
+                            }
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    }
+                } footer: {
+                    if copiedName {
+                        Text("Copied the mini app name to the clipboard.")
+                    }
+                }
+
+                Section("Steps") {
+                    Text("1. Tap Create Shortcut above to open the Shortcuts app.")
+                    Text("2. Search for JibunKit, add “Open Mini App”, and choose \(miniApp.title).")
+                    Text("3. Tap the shortcut’s Share or menu button and choose “Add to Home Screen”.")
+                }
+            }
+            .navigationTitle("Add to Home Screen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }

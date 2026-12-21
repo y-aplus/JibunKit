@@ -152,9 +152,16 @@ public struct BuilderRootView: View {
                         }
                     }
                 } label: {
-                    Label { Text("Install with SideStore", bundle: .module) } icon: { Image(systemName: "arrow.down.app") }
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.app")
+                        Text("Install with SideStore", bundle: .module)
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("builder.installWithSideStore")
             }
@@ -176,10 +183,19 @@ public struct BuilderRootView: View {
                 .disabled(!model.canBuild)
                 .accessibilityIdentifier("builder.build")
             } else {
-                Button { requestBuild() } label: { Text("Build the IPA", bundle: .module) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canBuild)
-                    .accessibilityIdentifier("builder.build")
+                Button { requestBuild() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "hammer")
+                        Text("Build the IPA", bundle: .module)
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                .disabled(!model.canBuild)
+                .accessibilityIdentifier("builder.build")
             }
         } footer: {
             buildFooter
@@ -300,7 +316,9 @@ public struct BuilderRootView: View {
                         Text(verbatim: release).foregroundStyle(.secondary)
                     }
                 }
-                if let request = model.state.importRequest, request.operation.isUpstreamSync {
+                if let request = model.state.importRequest,
+                   request.operation.isUpstreamSync,
+                   !(request.run?.isFinished == true && request.run?.succeeded == false) {
                     ImportStatusView(
                         request: request,
                         stepProgress: model.importStepProgress,
@@ -342,7 +360,9 @@ public struct BuilderRootView: View {
                         Text("Checking upstream", bundle: .module)
                     }
                 }
-                if let request = model.state.importRequest, request.operation.isUpstreamSync {
+                if let request = model.state.importRequest,
+                   request.operation.isUpstreamSync,
+                   !(request.run?.isFinished == true && request.run?.succeeded == false) {
                     ImportStatusView(
                         request: request,
                         stepProgress: model.importStepProgress,

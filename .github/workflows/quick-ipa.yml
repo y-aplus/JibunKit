@@ -102,6 +102,8 @@ jobs:
 
       - name: Check, ad-hoc sign and package the IPA
         shell: bash
+        env:
+          JIBUNKIT_BUILD_VERSION_SUFFIX: ${{ github.run_number }}
         run: |
           set -euo pipefail
           bash Tools/package-ipa.sh \

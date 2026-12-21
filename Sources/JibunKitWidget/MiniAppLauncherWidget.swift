@@ -6,7 +6,7 @@ import SwiftUI
 import WidgetKit
 
 struct MiniAppLauncherWidget: Widget {
-    static let kind = "JibunKitLauncherWidget"
+    nonisolated static let kind = "JibunKitLauncherWidget"
 
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
@@ -44,6 +44,8 @@ struct LauncherWidgetMiniAppEntity: AppEntity {
 }
 
 struct LauncherWidgetMiniAppQuery: EntityQuery {
+    init() {}
+
     func entities(for identifiers: [String]) async throws -> [LauncherWidgetMiniAppEntity] {
         let catalog = LauncherWidgetProvider.loadCatalog()
         let byID = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -65,9 +67,11 @@ struct SelectLauncherMiniAppIntent: WidgetConfigurationIntent {
 
     @Parameter(title: "Mini App")
     var miniApp: LauncherWidgetMiniAppEntity?
+
+    init() {}
 }
 
-private struct LauncherWidgetEntry: TimelineEntry {
+private struct LauncherWidgetEntry: TimelineEntry, Sendable {
     let date: Date
     let app: MiniAppLauncherEntry?
 }

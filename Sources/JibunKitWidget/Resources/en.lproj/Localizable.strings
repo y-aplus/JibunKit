@@ -10,3 +10,6 @@
 "launcher.placeholder.title" = "Mini App";
 "launcher.empty.title" = "Choose a Mini App";
 "launcher.action.open" = "Open in JibunKit";
+"Choose Mini App" = "Choose Mini App";
+"Opens the chosen mini app directly from the Home Screen or Lock Screen." = "Opens the chosen mini app directly from the Home Screen or Lock Screen.";
+"Mini App" = "Mini App";

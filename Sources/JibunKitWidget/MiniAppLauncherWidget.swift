@@ -5,6 +5,14 @@ import JibunKitCore
 import SwiftUI
 import WidgetKit
 
+/// Includes JibunKitCore's shared WidgetConfigurationIntent and entity/query
+/// in the widget extension's `Metadata.appintents`.
+struct JibunKitWidgetIntentsPackage: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] {
+        [JibunKitCoreIntentsPackage.self]
+    }
+}
+
 struct MiniAppLauncherWidget: Widget {
     nonisolated static let kind = "JibunKitLauncherWidget"
 
@@ -22,66 +30,12 @@ struct MiniAppLauncherWidget: Widget {
     }
 }
 
-struct LauncherWidgetMiniAppEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Mini App"
-    static let defaultQuery = LauncherWidgetMiniAppQuery()
-
-    let id: String
-    let title: String
-    let systemImage: String
-    let tintColorName: String?
-
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)")
-    }
-
-    init(_ entry: MiniAppLauncherEntry) {
-        id = entry.id
-        title = entry.title
-        systemImage = entry.systemImage
-        tintColorName = entry.tintColorName
-    }
-}
-
-struct LauncherWidgetMiniAppQuery: EntityQuery {
-    init() {}
-
-    func entities(for identifiers: [String]) async throws -> [LauncherWidgetMiniAppEntity] {
-        let catalog = LauncherWidgetProvider.loadCatalog()
-        let byID = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return identifiers.compactMap { byID[$0].map(LauncherWidgetMiniAppEntity.init) }
-    }
-
-    func suggestedEntities() async throws -> [LauncherWidgetMiniAppEntity] {
-        LauncherWidgetProvider.loadCatalog().map(LauncherWidgetMiniAppEntity.init)
-    }
-
-    func defaultResult() async -> LauncherWidgetMiniAppEntity? {
-        LauncherWidgetProvider.loadCatalog().first.map(LauncherWidgetMiniAppEntity.init)
-    }
-}
-
-struct SelectLauncherMiniAppIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Choose Mini App"
-    static let description = IntentDescription("Opens the chosen mini app directly from the Home Screen or Lock Screen.")
-
-    @Parameter(title: "Mini App")
-    var miniApp: LauncherWidgetMiniAppEntity?
-
-    init() {}
-}
-
 private struct LauncherWidgetEntry: TimelineEntry, Sendable {
     let date: Date
     let app: MiniAppLauncherEntry?
 }
 
 private struct LauncherWidgetProvider: AppIntentTimelineProvider {
-    static func loadCatalog() -> [MiniAppLauncherEntry] {
-        guard let defaults = try? MiniAppStorage.sharedDefaults() else { return [] }
-        return MiniAppLauncherCatalog.load(defaults: defaults)
-    }
-
     func placeholder(in context: Context) -> LauncherWidgetEntry {
         LauncherWidgetEntry(
             date: .now,
@@ -103,7 +57,7 @@ private struct LauncherWidgetProvider: AppIntentTimelineProvider {
     }
 
     private func entry(for configuration: SelectLauncherMiniAppIntent) -> LauncherWidgetEntry {
-        let catalog = Self.loadCatalog()
+        let catalog = LauncherWidgetMiniAppQuery.loadCatalog()
         if let selected = configuration.miniApp,
            let matched = catalog.first(where: { $0.id == selected.id }) {
             return LauncherWidgetEntry(date: .now, app: matched)

@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import JibunKitCore
 import CoreSpotlight
+import WidgetKit
 
 @main
 struct JibunKitApp: App {
@@ -33,6 +34,8 @@ struct JibunKitApp: App {
             switch phase {
             case .active:
                 lifecycle.update(.active)
+                MiniAppRegistry.publishLauncherCatalog()
+                WidgetCenter.shared.reloadTimelines(ofKind: "JibunKitLauncherWidget")
                 // The system calls the filter's perform when a Focus changes;
                 // reading the current filter also covers a missed call.
                 Task {

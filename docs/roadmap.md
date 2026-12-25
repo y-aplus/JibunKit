@@ -31,9 +31,16 @@ Reduces manual maintenance for derived hosts and strengthens real-app onboarding
 - **Migration maturity**: Deeper mechanical rewrites and diagnostics in `jibunkit-feature.py inspect` and `migrate` for SwiftData/CoreData store placement via `MiniAppFiles`, Widget product splitting, and App Intents package wiring (`D06`, `D26`, `D27`).
 - **Simulator diagnostics**: Light/dark appearance and `en`/`ja` localization matrix plus launch hang detection in `smoke-test.yml` (`D03`, `D38`).
 
-### 1.5.0 — Demand-Driven Coexistence Surface Expansion
+### 1.5.0 — Phone-Driven Change Loop & Demand-Driven Coexistence
 
-Candidate units tied to open entries in the [coexistence ledger](coexistence-ledger.md), activated only when real derived-host Features need them:
+Lets the owner request a change, review it, install it and return to an earlier build from the phone:
+
+- **Provider-neutral change requests** (`R15-6`): Build sends a request for one Feature to the coding agent the owner chose. Providers are adapters behind one request and result format. Changes go to a separate branch and reach the configured branch only after the checks pass and the owner merges.
+- **Return to an earlier build** (`R15-7`): choose one of the retained builds and hand it to SideStore, with a backup reminder and a warning about newer data.
+- **Shared shortcuts** (`R15-8`): iCloud links for the install shortcut and a refresh shortcut. iOS 27 can share a shortcut together with its automation, which arrives turned off. Publishing depends on a device check that the actions resolve under another signing account.
+- **Per-Feature app lock** (`R15-9`): Face ID, Touch ID or passcode before a mini app opens, with stated behavior for widgets, notifications, Spotlight, App Intents and backups.
+
+Coexistence candidates (`R15-1` to `R15-5`) stay in this milestone but do not block its release. They are tied to open entries in the [coexistence ledger](coexistence-ledger.md), activated only when real derived-host Features need them:
 
 - Multi-process App + Widget/Extension SQLite/SwiftData access helpers (`D06`, `D07`).
 - Shared `CMMotionManager` coordinator if concurrent raw-sensor Features exhibit delivery-rate interference (`D42`).

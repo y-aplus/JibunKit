@@ -51,16 +51,16 @@ Add a standalone widget product `<Name>Widgets` and shared model target `<Name>S
 
 ## Saving GitHub Actions Free-Tier Minutes (Private Repos)
 
-GitHub Actions bills macOS runners at a **10× minute multiplier** on private repositories (so 2,000 free Linux minutes equals ~200 macOS minutes per month). To stay comfortably within the free tier:
+On private repositories, GitHub Actions deducts each job's cost from a monthly included amount. As of December 2026 that is **$12 on GitHub Free** and $18 on GitHub Pro ([included usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). A standard macOS runner costs $0.062 per minute and a standard Linux runner $0.006 ([runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing)), so $12 covers about 193 macOS minutes, or roughly 21–32 IPA builds of 6–9 minutes if nothing else runs. Each job is rounded up to a whole minute. Public repositories use standard runners for free. To stay comfortably within the included amount:
 
 | Action | Runner | Typical Cost | When to use |
 | --- | --- | --- | --- |
 | `jibunkit-feature.py check` / `sync --check` | Local (0 CI min) | Free | After every edit |
-| `Import Feature` / `New Feature` / `Check Compatibility` | `ubuntu-latest` (1×) | ~1 min | Anytime |
-| `Compile check` (`Tools/compile-check.py`) | `xcode-27` (10×) | ~4–6 min | Check Swift compiler errors before building an IPA |
-| `Open Changed Mini Apps in the Simulator` (Light only) | `xcode-27` (10×) | ~5–8 min | Verify changed screens quickly |
-| `Build the IPA` (`quick-ipa.yml`) | `xcode-27` (10×) | ~6–9 min | When ready to install on your iPhone |
-| Full matrix (Dark + EN/JA + All apps) | `xcode-27` (10×) | ~10–15 min | Before a milestone or big UI change |
+| `Import Feature` / `New Feature` / `Check Compatibility` | `ubuntu-latest` (Linux) | ~1 min | Anytime |
+| `Compile check` (`Tools/compile-check.py`) | `xcode-27` (macOS) | ~4–6 min | Check Swift compiler errors before building an IPA |
+| `Open Changed Mini Apps in the Simulator` (Light only) | `xcode-27` (macOS) | ~5–8 min | Verify changed screens quickly |
+| `Build the IPA` (`quick-ipa.yml`) | `xcode-27` (macOS) | ~6–9 min | When ready to install on your iPhone |
+| Full matrix (Dark + EN/JA + All apps) | `xcode-27` (macOS) | ~10–15 min | Before a milestone or big UI change |
 
 Tips:
 - Run `python3 Tools/jibunkit-feature.py check` locally before every cloud run.

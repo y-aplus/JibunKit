@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-18",
+  "updated": "2026-12-25",
   "status_document": "docs/status.md",
   "v1_plan": "docs/delivery/plan.json",
   "coexistence_ledger": "docs/coexistence-ledger.md",
@@ -42,15 +42,19 @@
       ]
     },
     "1.5.0": {
-      "title": "Demand-Driven Coexistence Surface Expansion",
+      "title": "Phone-Driven Change Loop & Demand-Driven Coexistence",
       "status": "planned",
-      "theme": "Expand shared coexistence helpers and surface guides strictly in response to real derived-host Feature demand reported through AGENTS.md Issues.",
+      "theme": "Let the owner request a change, review it, install it, and return to an earlier build from the phone, without depending on one AI provider. Coexistence units R15-1 to R15-5 stay demand-driven and do not block the release.",
       "units": [
         "R15-1",
         "R15-2",
         "R15-3",
         "R15-4",
-        "R15-5"
+        "R15-5",
+        "R15-6",
+        "R15-7",
+        "R15-8",
+        "R15-9"
       ]
     },
     "2.0.0": {
@@ -484,6 +488,127 @@
           "description": "Focused guides under docs/guides/ document consent ordering, Info.plist/entitlements, macOS compilation boundaries, and link checks pass.",
           "kinds": [
             "inspection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-6",
+      "milestone": "1.5.0",
+      "state": "planned",
+      "title": "Provider-Neutral Change Requests from Build",
+      "summary": "Build sends a written request for one Feature to a coding agent chosen by the owner. The request and result formats are independent of the provider; each provider is a small adapter. The agent works on a separate branch, the existing checks run in a job without agent credentials, and the owner merges after reviewing the diff and Simulator screenshots.",
+      "issues": [],
+      "ledger_refs": [],
+      "criteria": [
+        {
+          "id": "R15-6.unit",
+          "description": "Tests cover the request and result formats with a fake adapter, at least two real adapters, missing credentials, a failed agent run, and rejection of changes outside the allowed paths.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-6.simulator",
+          "description": "A requested change on a separate branch passes the Launch check and shows its screenshots before it can be merged.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R15-6.inspection",
+          "description": "No agent credential is available to jobs that compile or run Feature code, and the configured branch changes only after the owner merges.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R15-6.device",
+          "description": "From a physical iPhone, a request is sent, reviewed, merged, built and installed.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-7",
+      "milestone": "1.5.0",
+      "state": "planned",
+      "title": "Return to an Earlier Build",
+      "summary": "Build lists the retained build prereleases with date and commit and hands a chosen one to SideStore. It recommends a backup first and warns that an older build may not read data saved by a newer one.",
+      "issues": [],
+      "ledger_refs": [],
+      "criteria": [
+        {
+          "id": "R15-7.unit",
+          "description": "Tests cover listing, selection, a build deleted before download, and keeping the chosen build instead of replacing it with the newest.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-7.device",
+          "description": "An earlier build installs over a newer one on a physical iPhone and compatible data remains.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-8",
+      "milestone": "1.5.0",
+      "state": "planned",
+      "title": "Shared Install and Refresh Shortcuts",
+      "summary": "Offers iCloud links to a ready-made Install JibunKit shortcut and a refresh shortcut. On iOS 27 the refresh shortcut includes its automation, which arrives turned off; on iOS 26 the owner adds the automation by hand. Manual setup stays available.",
+      "issues": [],
+      "ledger_refs": [],
+      "criteria": [
+        {
+          "id": "R15-8.inspection",
+          "description": "The links, the turned-off automation, the iOS 26 steps and the unlocked-device condition are documented.",
+          "kinds": [
+            "inspection"
+          ]
+        },
+        {
+          "id": "R15-8.device",
+          "description": "Shortcuts shared from one Apple Account resolve the JibunKit and SideStore actions on a device signed with another account, and a scheduled refresh succeeds. If actions do not resolve, the links are not published.",
+          "kinds": [
+            "device"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R15-9",
+      "milestone": "1.5.0",
+      "state": "planned",
+      "title": "Per-Feature App Lock",
+      "summary": "The owner can require Face ID, Touch ID or the passcode to open a mini app. The scope covers every route into the mini app and states how widgets, notifications, Spotlight, App Intents and backups behave. This is a privacy screen, not a sandbox between Features.",
+      "issues": [],
+      "ledger_refs": [],
+      "criteria": [
+        {
+          "id": "R15-9.unit",
+          "description": "Tests cover unlock, cancel, failure, relock, and every route that opens a mini app.",
+          "kinds": [
+            "unit"
+          ]
+        },
+        {
+          "id": "R15-9.simulator",
+          "description": "A locked mini app does not show its content before authentication, including on a cold launch from a deep link and in the app switcher.",
+          "kinds": [
+            "simulator"
+          ]
+        },
+        {
+          "id": "R15-9.device",
+          "description": "Biometric and passcode authentication work on a physical iPhone after SideStore signing.",
+          "kinds": [
+            "device"
           ]
         }
       ]

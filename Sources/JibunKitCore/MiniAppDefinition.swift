@@ -10,7 +10,11 @@ public struct MiniAppDefinition: Identifiable {
     public let id: MiniAppID
     public let title: String
     public let subtitle: String?
+    /// SF Symbol name. With `customSymbol` it stays the fallback for surfaces
+    /// that accept only system symbols, such as Home Screen quick actions.
     public let systemImage: String
+    /// The Feature's own symbol, shown instead of `systemImage` where possible.
+    public let customSymbol: MiniAppCustomSymbol?
     public let tintColorName: String?
     public let backup: MiniAppBackupProvider?
     public let fileBackup: MiniAppFileBackupProvider?
@@ -53,6 +57,7 @@ public struct MiniAppDefinition: Identifiable {
         title: String,
         subtitle: String? = nil,
         systemImage: String,
+        customSymbol: MiniAppCustomSymbol? = nil,
         tintColorName: String? = nil,
         backup: MiniAppBackupProvider? = nil,
         fileBackup: MiniAppFileBackupProvider? = nil,
@@ -84,6 +89,7 @@ public struct MiniAppDefinition: Identifiable {
         self.title = title
         self.subtitle = subtitle
         self.systemImage = systemImage
+        self.customSymbol = customSymbol
         self.tintColorName = tintColorName
         precondition(backup == nil || backup?.id == id, "Backup provider must belong to this Feature.")
         self.backup = backup

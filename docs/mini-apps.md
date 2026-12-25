@@ -82,6 +82,25 @@ The ID must begin with a lowercase ASCII letter and contain only lowercase lette
 
 Keep the title, symbol, destination factory, lifecycle hooks, permissions, backup provider, and optional system integrations together in the definition or its integration layer. Do not add feature-specific switches to the host's list or navigation code.
 
+### Use your own icon
+
+`systemImage` takes an SF Symbol name. To show your own icon, export a custom symbol (an SF Symbols template SVG, not an ordinary line-art SVG) and put it as a `.symbolset` in an asset catalog among the package's resources, for example `Sources/NotesFeature/Resources/Assets.xcassets/notes.icon.symbolset`. `Package.swift` needs `resources: [.process("Resources")]` on that target. `Bundle.module` is internal to the package, so expose it:
+
+```swift
+public enum NotesResources {
+    public static let bundle = Bundle.module
+}
+```
+
+Then pass the symbol in the integration:
+
+```swift
+systemImage: "note.text",
+customSymbol: MiniAppCustomSymbol(name: "notes.icon", bundle: NotesResources.bundle),
+```
+
+The mini app list, the switch menu, the management and search screens and the launcher widget show the custom symbol in one color. Keep a fitting `systemImage`: Home Screen quick actions always use it, because iOS accepts custom images there only from the app's own bundle, and every other place falls back to it when the bundle has no symbol image with that name. The host logs that case. The widget receives a rendered image from the host, so a changed icon appears there after JibunKit has been opened and the widget has refreshed.
+
 ## 4. Use owner-scoped APIs
 
 `MiniAppContext` supplies identities and storage locations owned by the feature. Use it instead of global names for:

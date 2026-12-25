@@ -128,7 +128,7 @@ struct MiniAppListScreen: View {
                                     Section("Switch") {
                                         ForEach(shownApps.filter { $0.id != owner }) { other in
                                             Button { navigation.open(other.id) } label: {
-                                                Label(other.title, systemImage: other.systemImage)
+                                                Label { Text(verbatim: other.title) } icon: { other.icon }
                                             }
                                             .accessibilityIdentifier("miniapp.switch.\(other.id.rawValue)")
                                         }
@@ -489,7 +489,7 @@ struct MiniAppListScreen: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(tint.gradient)
                 .frame(width: size, height: size)
-            Image(systemName: miniApp.systemImage)
+            miniApp.icon
                 .font(.system(size: size * 0.48, weight: .semibold))
                 .foregroundStyle(.white)
         }
@@ -523,7 +523,7 @@ private struct MiniAppShortcutSheet: View {
             Form {
                 Section {
                     HStack(spacing: 12) {
-                        Image(systemName: miniApp.systemImage)
+                        miniApp.icon
                             .font(.title2)
                             .foregroundStyle(Color.accentColor)
                         VStack(alignment: .leading, spacing: 2) {

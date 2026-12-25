@@ -149,12 +149,17 @@ public struct MiniAppLauncherEntry: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let systemImage: String
     public let tintColorName: String?
+    /// Rendered custom symbol, used as a template image. The widget cannot read
+    /// the Feature's bundle, so the host publishes the pixels.
+    public let iconPNG: Data?
 
-    public init(id: String, title: String, systemImage: String, tintColorName: String? = nil) {
+    public init(id: String, title: String, systemImage: String, tintColorName: String? = nil,
+                iconPNG: Data? = nil) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
         self.tintColorName = tintColorName
+        self.iconPNG = iconPNG
     }
 }
 

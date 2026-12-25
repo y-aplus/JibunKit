@@ -31,7 +31,7 @@ struct MiniAppManagementScreen: View {
                     ForEach(filteredApps) { definition in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .firstTextBaseline) {
-                                Label(definition.title, systemImage: definition.systemImage)
+                                Label { Text(verbatim: definition.title) } icon: { definition.icon }
                                     .font(.headline)
                                 Spacer(minLength: 8)
                                 Text(statusText(management.status(for: definition.id)))

@@ -246,11 +246,17 @@ enum MiniAppRegistry {
     static func publishLauncherCatalog(using manager: MiniAppManagement? = nil) {
         let activeManager = manager ?? management
         let entries = all.filter { activeManager.isEnabled($0.id) }.map { definition in
-            MiniAppLauncherEntry(
+            let iconPNG = definition.customSymbol?.templatePNG()
+            if let symbol = definition.customSymbol, iconPNG == nil {
+                Logger(subsystem: "com.jibunkit.app", category: "Launcher")
+                    .error("Custom symbol \(symbol.name, privacy: .public) of \(definition.id.rawValue, privacy: .public) is not a symbol image in its bundle; using the system image")
+            }
+            return MiniAppLauncherEntry(
                 id: definition.id.rawValue,
                 title: definition.title,
                 systemImage: definition.systemImage,
-                tintColorName: MiniAppTintPalette.resolvedName(explicit: definition.tintColorName, for: definition.id)
+                tintColorName: MiniAppTintPalette.resolvedName(explicit: definition.tintColorName, for: definition.id),
+                iconPNG: iconPNG
             )
         }
         MiniAppLauncherCatalog.save(entries, defaults: managementDefaults)

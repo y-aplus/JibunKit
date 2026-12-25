@@ -76,6 +76,21 @@ final class MiniAppLauncherPreferencesTests: XCTestCase {
         XCTAssertEqual(loaded.first?.tintColorName, "blue")
     }
 
+    func testLauncherCatalogKeepsIconAndReadsEntriesSavedWithoutOne() {
+        let defaults = makeDefaults()
+        let icon = Data([0x89, 0x50, 0x4E, 0x47])
+        MiniAppLauncherCatalog.save(
+            [MiniAppLauncherEntry(id: "notes", title: "Notes", systemImage: "note.text", iconPNG: icon)],
+            defaults: defaults)
+        XCTAssertEqual(MiniAppLauncherCatalog.load(defaults: defaults).first?.iconPNG, icon)
+
+        defaults.set(Data(#"[{"id":"notes","title":"Notes","systemImage":"note.text"}]"#.utf8),
+                     forKey: MiniAppLauncherCatalog.storageKey)
+        let old = MiniAppLauncherCatalog.load(defaults: defaults)
+        XCTAssertEqual(old.map(\.id), ["notes"])
+        XCTAssertNil(old.first?.iconPNG)
+    }
+
     func testTintPaletteIsDeterministicAndHonorsExplicitChoice() {
         let id = MiniAppID("notes")
         XCTAssertEqual(MiniAppTintPalette.resolvedName(explicit: "orange", for: id), "orange")

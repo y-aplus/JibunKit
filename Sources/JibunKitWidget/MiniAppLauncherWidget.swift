@@ -3,6 +3,7 @@ import AppIntents
 import Foundation
 import JibunKitCore
 import SwiftUI
+import UIKit
 import WidgetKit
 
 /// Includes JibunKitCore's shared WidgetConfigurationIntent and entity/query
@@ -99,12 +100,12 @@ private struct LauncherWidgetView: View {
             case .accessoryCircular:
                 ZStack {
                     AccessoryWidgetBackground()
-                    Image(systemName: entry.app?.systemImage ?? "square.grid.2x2")
+                    LauncherWidgetIcon(app: entry.app)
                         .font(.title3)
                 }
             case .accessoryRectangular:
                 HStack(spacing: 8) {
-                    Image(systemName: entry.app?.systemImage ?? "square.grid.2x2")
+                    LauncherWidgetIcon(app: entry.app)
                         .font(.title3)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: entry.app?.title ?? LauncherWidgetCopy.string(.emptyTitle))
@@ -122,7 +123,7 @@ private struct LauncherWidgetView: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(accentColor.gradient)
                             .frame(width: 44, height: 44)
-                        Image(systemName: entry.app?.systemImage ?? "square.grid.2x2")
+                        LauncherWidgetIcon(app: entry.app)
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.white)
                     }
@@ -140,6 +141,26 @@ private struct LauncherWidgetView: View {
         }
         .containerBackground(.fill.tertiary, for: .widget)
         .widgetURL(targetURL)
+    }
+}
+
+/// The Feature's published custom symbol, or its SF Symbol. The published image
+/// is a bitmap, so it gets a frame that matches a `.title3` symbol.
+private struct LauncherWidgetIcon: View {
+    let app: MiniAppLauncherEntry?
+    @ScaledMetric(relativeTo: .title3) private var side: CGFloat = 24
+
+    var body: some View {
+        if let data = app?.iconPNG, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: side, height: side)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: app?.systemImage ?? "square.grid.2x2")
+        }
     }
 }
 

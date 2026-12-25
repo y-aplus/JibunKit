@@ -13,7 +13,7 @@ struct MiniAppSearchContinuationScreen: View {
             List(navigation.searchContinuation?.routes ?? [], id: \.id) { route in
                 if let miniApp = MiniAppRegistry.definition(for: route.id) {
                     Button { navigation.chooseSearchRoute(route) } label: {
-                        Label(miniApp.title, systemImage: miniApp.systemImage)
+                        Label { Text(verbatim: miniApp.title) } icon: { miniApp.icon }
                     }
                     .accessibilityIdentifier("search-continuation.\(route.id.rawValue)")
                 }

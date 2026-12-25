@@ -11,14 +11,19 @@ public struct BuilderState: Codable, Equatable, Sendable {
     public var upstream: BuildRepository?
     /// Feature IDs omitted from builds requested on this device.
     public var excludedFeatureIDs: [String]
+    /// Set when an earlier build was chosen: the newest build known then. Build
+    /// offers only builds after it, so the chosen one is not replaced.
+    public var skippedNewerRunID: Int?
 
     public init(repository: BuildRepository? = nil, request: BuildRequest? = nil, importRequest: ImportRequest? = nil,
-                upstream: BuildRepository? = nil, excludedFeatureIDs: [String] = []) {
+                upstream: BuildRepository? = nil, excludedFeatureIDs: [String] = [],
+                skippedNewerRunID: Int? = nil) {
         self.repository = repository
         self.request = request
         self.importRequest = importRequest
         self.upstream = upstream
         self.excludedFeatureIDs = excludedFeatureIDs
+        self.skippedNewerRunID = skippedNewerRunID
     }
 
     public init(from decoder: Decoder) throws {
@@ -28,6 +33,7 @@ public struct BuilderState: Codable, Equatable, Sendable {
         importRequest = try container.decodeIfPresent(ImportRequest.self, forKey: .importRequest)
         upstream = try container.decodeIfPresent(BuildRepository.self, forKey: .upstream)
         excludedFeatureIDs = try container.decodeIfPresent([String].self, forKey: .excludedFeatureIDs) ?? []
+        skippedNewerRunID = try container.decodeIfPresent(Int.self, forKey: .skippedNewerRunID)
     }
 }
 

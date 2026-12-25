@@ -187,3 +187,14 @@
 "Minimal SwiftUI view and standalone example app." = "Minimal SwiftUI view and standalone example app.";
 "List and editor backed by isolated MiniAppFiles storage." = "List and editor backed by isolated MiniAppFiles storage.";
 "Async networking screen using ephemeral URLSession." = "Async networking screen using ephemeral URLSession.";
+"Loading builds…" = "Loading builds…";
+"GitHub keeps no builds of this branch." = "GitHub keeps no builds of this branch.";
+"GitHub keeps the five newest builds." = "GitHub keeps the five newest builds.";
+"Downloading the IPA…" = "Downloading the IPA…";
+"Choose Another Build" = "Choose Another Build";
+"Use This Build?" = "Use This Build?";
+"Download and Use" = "Download and Use";
+"First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it with SideStore over the current app; do not delete the app." = "First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it with SideStore over the current app; do not delete the app.";
+"Installed" = "Installed";
+"Selected" = "Selected";
+"Earlier build selected (%@ %@)" = "Earlier build selected (%@ %@)";

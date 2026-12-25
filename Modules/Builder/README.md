@@ -36,6 +36,20 @@ An IPA built on GitHub records the run that built it and its commit in the app's
 
 An app built elsewhere, such as from Xcode, has no run ID, and Build does not look. Nothing runs in the background, and iOS does not let the app replace itself: installing stays a step in SideStore or AltStore.
 
+## Returning to an earlier build
+
+When a new build turns out to be broken, tap **Choose Another Build**. It lists the builds of the branch that GitHub still keeps, with the date, the first line of the commit message and the commit, and marks the installed and the selected one. The workflow keeps the five newest `build-` prereleases, so older ones cannot be chosen.
+
+1. Export a backup first, from **Backup** in the mini app list. An earlier build may not read data that a newer one saved, for example after a Feature changed its stored format.
+2. Choose the build and tap **Download and Use**. If the download fails, the previous choice and its IPA stay.
+3. Tap **Install with SideStore**. Install over the current app; deleting the app deletes its data.
+
+Build then keeps the chosen build and does not offer the builds you went back from. It offers a build again once one newer than those is published. To return to a skipped build, choose it in the same list. A build made before this function was added does not know about the choice, so its Build screen offers the newest build again.
+
+This changes only the app on this phone. The branch on GitHub still has the change that broke it, so the next build includes it unless you fix or revert it there.
+
+Not yet checked on a device: whether SideStore installs a lower build number over a higher one, and whether the data stays.
+
 ## Choosing apps to include
 
 Open **Apps & Features** to toggle which Features (including the bundled **Counter** and **Reminder** samples, and connected Features under `Modules/`) are included in the next build. **Builder** stays enabled so this device can continue requesting builds. Selections are saved on the device and passed to **Build IPA (quick)** via `exclude_features` (`TUIST_EXCLUDED_FEATURES`) without committing changes to the repository. From a computer, pass `--exclude counter,reminder` to `python3 Tools/build-ipa.py`.

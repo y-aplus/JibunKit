@@ -64,6 +64,9 @@ final class BuilderModel {
     var upstreamError: String?
     /// A published build of the branch that is newer than this app.
     var newerBuild: BuildRun?
+    /// The branch's builds that GitHub still keeps, read when their list opens.
+    var publishedBuilds: [PublishedBuild] = []
+    var isLoadingPublishedBuilds = false
     var tokenInput = ""
     var hasToken = false
     var state = BuilderState()
@@ -136,7 +139,8 @@ final class BuilderModel {
     /// Whether the newer build can replace the last build, which the
     /// download, share and SideStore buttons and the shortcut use.
     var canUseNewerBuild: Bool {
-        guard let newerBuild, newerBuild.id != state.request?.run?.id, !isWorking else { return false }
+        guard let newerBuild, newerBuild.id != state.request?.run?.id, !isWorking,
+              newerBuild.id > (state.skippedNewerRunID ?? 0) else { return false }
         switch progress {
         case .waiting, .running: return false
         case .none, .finished: return true
@@ -149,6 +153,12 @@ final class BuilderModel {
         case .waiting, .running: return false
         case .none, .finished: return true
         }
+    }
+
+    /// Whether the last build is an earlier one chosen from the published builds.
+    var isEarlierBuildChosen: Bool {
+        guard let skipped = state.skippedNewerRunID, let run = state.request?.run else { return false }
+        return run.id < skipped
     }
 
     /// The succeeded build ready to install or download, preferring a newer
@@ -229,6 +239,10 @@ final class BuilderModel {
                 try environment.storage.setToken(token)
                 tokenInput = ""
                 hasToken = true
+            }
+            if state.repository != repository {
+                state.skippedNewerRunID = nil
+                publishedBuilds = []
             }
             state.repository = repository
             state.upstream = upstream == .defaultUpstream ? nil : upstream
@@ -319,12 +333,59 @@ final class BuilderModel {
         guard canUseNewerBuild, let run = newerBuild else { return }
         removeDownloadedIPAs()
         state.request = BuildRequest(requestedAt: run.createdAt, run: run)
+        state.skippedNewerRunID = nil
         do {
             try environment.storage.saveState(state)
             message = nil
         } catch {
             show(error)
         }
+    }
+
+    func loadPublishedBuilds() async {
+        guard !isLoadingPublishedBuilds, let client = client() else { return }
+        isLoadingPublishedBuilds = true
+        defer { isLoadingPublishedBuilds = false }
+        do {
+            publishedBuilds = try await client.publishedBuilds()
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Downloads `build` and makes it the build that the install, download and
+    /// share buttons and the shortcut use. The previous choice and its IPA stay
+    /// when this fails, for example because GitHub no longer keeps the build.
+    func choose(_ build: PublishedBuild) async -> Bool {
+        guard canBuild, let client = client() else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        message = nil
+        let file = ipaFile(for: build.run)
+        do {
+            if !FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try await client.downloadIPA(runID: build.id, to: file)
+            }
+            let newest = (publishedBuilds.map(\.id) + [newerBuild?.id, environment.installedBuild?.runID].compactMap { $0 }).max()
+            var updated = state
+            updated.request = BuildRequest(requestedAt: build.run.createdAt, run: build.run)
+            updated.skippedNewerRunID = newest.flatMap { $0 > build.id ? $0 : nil }
+            try environment.storage.saveState(updated)
+            state = updated
+        } catch {
+            if state.request?.run?.id != build.id {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+            show(error)
+            if let error = error as? BuildClientError, error == .missingIPA {
+                publishedBuilds.removeAll { $0.id == build.id }
+            }
+            return false
+        }
+        removeDownloadedIPAs(except: file)
+        ipaURL = file
+        return true
     }
 
     func loadUpstream() async {
@@ -682,6 +743,14 @@ final class BuilderModel {
     private func removeDownloadedIPAs() {
         try? FileManager.default.removeItem(at: environment.ipaDirectory)
         ipaURL = nil
+    }
+
+    private func removeDownloadedIPAs(except kept: URL) {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: environment.ipaDirectory, includingPropertiesForKeys: nil)) ?? []
+        for folder in folders where folder.lastPathComponent != kept.deletingLastPathComponent().lastPathComponent {
+            try? FileManager.default.removeItem(at: folder)
+        }
     }
 
     static func isCancellation(_ error: Error) -> Bool {

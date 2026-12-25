@@ -187,3 +187,14 @@
 "Minimal SwiftUI view and standalone example app." = "最小構成のSwiftUI画面と単独確認用アプリ。";
 "List and editor backed by isolated MiniAppFiles storage." = "分離されたMiniAppFilesに保存する一覧・編集画面。";
 "Async networking screen using ephemeral URLSession." = "独立したURLSessionで非同期通信する画面。";
+"Loading builds…" = "ビルドを読み込み中…";
+"GitHub keeps no builds of this branch." = "このブランチのビルドはGitHubに残っていません。";
+"GitHub keeps the five newest builds." = "GitHubには新しい順に5件のビルドが残ります。";
+"Downloading the IPA…" = "IPAをダウンロード中…";
+"Choose Another Build" = "別のビルドを選ぶ";
+"Use This Build?" = "このビルドを使いますか？";
+"Download and Use" = "ダウンロードして使う";
+"First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it with SideStore over the current app; do not delete the app." = "先に、ミニアプリ一覧の「バックアップ」から書き出してください。以前のビルドは、新しいビルドで保存したデータを読めないことがあります。その後、今のアプリを削除せずにSideStoreで上書きインストールします。";
+"Installed" = "インストール済み";
+"Selected" = "選択中";
+"Earlier build selected (%@ %@)" = "以前のビルドを選択中（%@ %@）";

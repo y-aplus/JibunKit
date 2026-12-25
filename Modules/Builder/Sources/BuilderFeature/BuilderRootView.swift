@@ -197,6 +197,12 @@ public struct BuilderRootView: View {
                 .disabled(!model.canBuild)
                 .accessibilityIdentifier("builder.build")
             }
+            NavigationLink {
+                BuilderPublishedBuildsView(model: model)
+            } label: {
+                Label { Text("Choose Another Build", bundle: .module) } icon: { Image(systemName: "clock.arrow.circlepath") }
+            }
+            .accessibilityIdentifier("builder.publishedBuilds")
         } footer: {
             buildFooter
         }
@@ -262,7 +268,15 @@ public struct BuilderRootView: View {
             Link(destination: run.htmlURL) { Text("Open on GitHub", bundle: .module) }
         case .finished(let run):
             if run.succeeded {
-                if !(model.newerBuild != nil && model.canUseNewerBuild) {
+                if model.isEarlierBuildChosen, !model.canUseNewerBuild {
+                    Label {
+                        Text("Earlier build selected (\(run.createdAt, style: .date) \(run.createdAt, style: .time))",
+                             bundle: .module)
+                    } icon: {
+                        Image(systemName: "clock.arrow.circlepath").foregroundStyle(.orange)
+                    }
+                    .accessibilityIdentifier("builder.earlierBuild")
+                } else if !(model.newerBuild != nil && model.canUseNewerBuild) {
                     Label { Text("Built at \(run.createdAt, style: .time)", bundle: .module) } icon: {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                     }

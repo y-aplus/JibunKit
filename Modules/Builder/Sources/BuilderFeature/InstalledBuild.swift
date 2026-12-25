@@ -26,34 +26,10 @@ public struct InstalledBuild: Equatable, Sendable {
 extension GitHubBuildClient {
     /// The newest successful build of the branch that has a `build-RUN_ID`
     /// prerelease with an IPA and was built after `installed`; nil when there
-    /// is none. Run IDs grow over time, so a larger one is a later build.
+    /// is none.
     public func newerBuild(than installed: InstalledBuild) async throws -> BuildRun? {
-        struct Release: Decodable {
-            struct Asset: Decodable { let name: String }
-            let tag_name: String
-            let prerelease: Bool
-            let assets: [Asset]
-        }
-        let releases = try decode([Release].self, from: try await send(
-            path: "releases", query: [URLQueryItem(name: "per_page", value: "30")]))
-        let candidates = releases.compactMap { release -> Int? in
-            guard release.prerelease, release.tag_name.hasPrefix("build-"),
-                  let id = Int(release.tag_name.dropFirst("build-".count)), id > installed.runID,
-                  release.assets.contains(where: { $0.name == Self.ipaName }) else { return nil }
-            return id
-        }
-        // The prerelease's target is a commit, so the run says which branch it built.
-        struct Branch: Decodable { let head_branch: String? }
-        for id in candidates.sorted(by: >) {
-            let data: Data
-            do {
-                data = try await send(path: "actions/runs/\(id)")
-            } catch BuildClientError.notFound {
-                continue
-            }
-            guard try decode(Branch.self, from: data).head_branch == repository.branch else { continue }
-            let run = try decode(BuildRun.self, from: data)
-            if run.succeeded { return run }
+        for id in try await publishedRunIDs() where id > installed.runID {
+            if let build = try await publishedBuild(runID: id) { return build.run }
         }
         return nil
     }

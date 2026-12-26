@@ -39,6 +39,8 @@ Previous stable release: 1.4.0. This release makes the shared folder work again 
 
 ## Verification and limits
 
+Release IPA: 6,617,442 bytes, SHA-256 `bc7cdecb5854b6e8e78ec7eaa90ef72ce3bd01892df6831516caf10ef0ff722b`, built from `4e569a7`.
+
 See the [verification record](../verification/2026-12-26-1.5-release.md).
 
 - **Checked on an iPhone (2026-12-26)** in the owner's derived host, signed with SideStore: the shared folder opens and the data was moved, returning to an earlier build of the same code, and the lock with Face ID. The owner reported the lock and the move as OK without describing each step.

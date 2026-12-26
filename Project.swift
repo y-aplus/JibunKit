@@ -22,13 +22,14 @@ let appBuild = try EnabledFeatureBuildRequirements.app.compose(infoPlist: [
     "UIApplicationSceneManifest": ["UIApplicationSupportsMultipleScenes": true],
     "NSUserActivityTypes": [.string(CSSearchableItemActionType), .string(CSQueryContinuationActionType)],
     "CoreSpotlightContinuation": true,
+    "NSFaceIDUsageDescription": "Unlocks the mini apps you locked.",
     "CFBundleURLTypes": [[
         "CFBundleURLName": "com.jibunkit.app.mini-app",
         "CFBundleURLSchemes": ["jibunkit"],
     ]],
 ], entitlements: sharedEntitlements, modules: ModuleFeatures.appRequirements, localizedInfoPlist: [
-    "en": ["CFBundleDisplayName": "JibunKit"],
-    "ja": ["CFBundleDisplayName": "JibunKit"],
+    "en": ["CFBundleDisplayName": "JibunKit", "NSFaceIDUsageDescription": "Unlocks the mini apps you locked."],
+    "ja": ["CFBundleDisplayName": "JibunKit", "NSFaceIDUsageDescription": "ロックしたミニアプリを開くために使います。"],
 ])
 let widgetBuild = try EnabledFeatureBuildRequirements.widget.compose(infoPlist: [
     "CFBundleShortVersionString": appShortVersion, "CFBundleVersion": appBuildVersion,

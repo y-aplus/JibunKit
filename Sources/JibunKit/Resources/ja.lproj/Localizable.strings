@@ -173,3 +173,14 @@
 "Share the Details" = "詳細を共有";
 "Details" = "詳細";
 "The details can include your Apple developer team ID. Don’t post them publicly." = "詳細にはApple開発者チームIDが含まれることがあります。公開の場には載せないでください。";
+"Lock" = "ロック";
+"Lock %@" = "%@をロックします";
+"Turn off the lock of %@" = "%@のロックを解除します";
+"A locked mini app asks for Face ID, Touch ID or the passcode every time you open it. Its widgets, notifications, search results and shortcuts still show their contents." = "ロックしたミニアプリは、開くたびにFace ID・Touch ID・パスコードのいずれかで確認します。ウィジェット・通知・検索結果・ショートカットの内容は隠れません。";
+"This mini app is locked." = "このミニアプリはロックされています。";
+"Unlock" = "ロックを解除";
+"Open %@" = "%@を開きます";
+"This device has no passcode. Set one in the Settings app, then try again." = "この端末にはパスコードが設定されていません。設定アプリで設定してから、もう一度お試しください。";
+"Couldn’t confirm it’s you. %@" = "本人確認ができませんでした。%@";
+"Export the data of a locked mini app" = "ロック中のミニアプリのデータを書き出します";
+"Couldn’t confirm it’s you, so no file was exported." = "本人確認ができなかったため、ファイルは書き出していません。";

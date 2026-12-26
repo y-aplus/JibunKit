@@ -26,11 +26,14 @@ struct BackupScreen: View {
 
     private let definitions: [MiniAppDefinition]
     private let lifecycleForDefinition: @MainActor (MiniAppDefinition) -> MiniAppRestoreLifecycle?
+    private let authorizeExport: @MainActor (Set<MiniAppID>) async -> MiniAppLockResult
 
     init(definitions: [MiniAppDefinition], importedBackup: MiniAppBackup? = nil, importedArchive: ImportedMiniAppBackup? = nil,
-         lifecycleForDefinition: @escaping @MainActor (MiniAppDefinition) -> MiniAppRestoreLifecycle? = { $0.effectiveRestoreLifecycle }) {
+         lifecycleForDefinition: @escaping @MainActor (MiniAppDefinition) -> MiniAppRestoreLifecycle? = { $0.effectiveRestoreLifecycle },
+         authorizeExport: @escaping @MainActor (Set<MiniAppID>) async -> MiniAppLockResult = { _ in .success }) {
         self.definitions = definitions
         self.lifecycleForDefinition = lifecycleForDefinition
+        self.authorizeExport = authorizeExport
         _imported = State(initialValue: importedArchive ?? importedBackup.map { ImportedMiniAppBackup(legacy: $0) })
     }
     private var providers: [MiniAppBackupProvider] { definitions.compactMap(\.backup) }
@@ -215,6 +218,13 @@ struct BackupScreen: View {
         status = nil
         Task {
             defer { busy = false }
+            switch await authorizeExport(ids) {
+            case .success: break
+            case .cancelled: return
+            case .passcodeNotSet, .failed:
+                status = String(localized: "Couldn’t confirm it’s you, so no file was exported.")
+                return
+            }
             do {
                 if selectedFiles.isEmpty {
                     let data = try await Task.detached {

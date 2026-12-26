@@ -126,7 +126,9 @@ enum MiniAppRegistry {
             registrations: registrations, defaults: managementDefaults, consents: consents,
             coordinator: MiniAppRestoreCoordinator.shared,
             storageKey: MiniAppManagement.defaultStorageKey,
-            onStatusChange: { _, _ in
+            onStatusChange: { id, status in
+                // Its data is gone, and registering again starts from scratch.
+                if status == .removed { lock.setLocked(false, for: id) }
                 publishLauncherCatalog()
                 WidgetCenter.shared.reloadAllTimelines()
                 ControlCenter.shared.reloadAllControls()
@@ -187,6 +189,7 @@ enum MiniAppRegistry {
 
     static let recentUsage = MiniAppRecentUsage(defaults: .standard)
     static let focus = MiniAppFocusSelection(defaults: .standard)
+    static let lock = MiniAppLockStore(defaults: .standard)
 
     /// Applies the Focus filter's choice, from its perform and on activation.
     /// Returns after the icon badge is updated: the system may suspend the app

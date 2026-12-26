@@ -20,6 +20,8 @@ final class AppNavigation {
     private(set) var isPreparingIncoming = false
     private var incomingTask: Task<Void, Never>?
     private(set) var activeID: MiniAppID?
+    /// Every way into a mini app selects it here, so the lock follows `activeID`.
+    let lock = MiniAppLockSession(store: MiniAppRegistry.lock, authenticate: MiniAppLockAuthentication.unlock)
     private(set) var stackID = UUID()
     private var selectionTask: Task<Void, Never>?
     private var pendingOwner: MiniAppID?
@@ -66,6 +68,7 @@ final class AppNavigation {
     private func commitSelection(_ owner: MiniAppID?) {
         if let old = activeID, !MiniAppRegistry.management.isEnabled(old) { paths.removeValue(forKey: old) }
         activeID = owner.flatMap { MiniAppRegistry.management.isEnabled($0) ? $0 : nil }
+        lock.select(activeID)
         if let activeID { MiniAppRegistry.recordUse(activeID) }
         stackID = UUID()
         presentQueuedHostSheet()

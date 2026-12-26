@@ -57,6 +57,7 @@ private struct MiniAppSceneRoot: View {
     @State private var registration: UUID?
     @State private var activity = MiniAppRegistry.makeSceneActivityDispatcher()
     @State private var activityConnectionID: UUID?
+    @State private var lockCover = MiniAppLockCover()
     @State private var windowConnection = MiniAppWindowConnectionBridge(registry: AppSceneRouting.windows)
     @Environment(\.scenePhase) private var scenePhase
 
@@ -102,9 +103,11 @@ private struct MiniAppSceneRoot: View {
                 activity.disconnect()
                 activityConnectionID = nil
                 windowConnection.disconnect()
+                lockCover.disconnect()
                 if let registration { AppSceneRouting.shared.unregister(registration) }
                 registration = nil
             }, connectScene: { scene in
+                lockCover.connect(scene: scene, navigation: navigation)
                 windowConnection.connect(scene: scene, navigation: navigation,
                     phase: activityPhase, selectedID: navigation.activeID)
             }))

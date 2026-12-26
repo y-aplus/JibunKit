@@ -101,12 +101,16 @@ struct MiniAppListScreen: View {
 
     var body: some View {
         let owner = navigation.activeID
-        NavigationStack(path: navigation.pathBinding) {
+        let isLocked = !navigation.lock.showsContent
+        // Without the Feature's root, nothing can show its path's screens.
+        NavigationStack(path: isLocked ? .constant(NavigationPath()) : navigation.pathBinding) {
             // A disabled owner's presenting root stays mounted until the
             // departure acknowledgement; it is no longer an admitted entry.
             if let owner, let miniApp = MiniAppRegistry.all.first(where: { $0.id == owner }) {
                 Group {
-                    if let failure = MiniAppRegistry.launchState.errors[owner] {
+                    if isLocked {
+                        MiniAppLockScreen(miniApp: miniApp, session: navigation.lock)
+                    } else if let failure = MiniAppRegistry.launchState.errors[owner] {
                         ContentUnavailableView("Preparation at launch failed", systemImage: "exclamationmark.triangle",
                             description: Text("\(failure)\nFix the registration conditions, then restart the app."))
                             .accessibilityIdentifier("miniapp.launch.error.\(owner.rawValue)")
@@ -118,7 +122,7 @@ struct MiniAppListScreen: View {
                     .navigationTitle(miniApp.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        if navigation.path.isEmpty {
+                        if isLocked || navigation.path.isEmpty {
                             ToolbarItem(placement: .topBarLeading) {
                                 // Tap returns to the list; a long press switches
                                 // Features. The host keeps the bottom edge free.
@@ -150,7 +154,7 @@ struct MiniAppListScreen: View {
         }
         // Feature-local destination types may be identical in different apps.
         // Rebuild the stack for its owner while retaining that owner's path.
-        .id(navigation.stackID)
+        .id(StackIdentity(stack: navigation.stackID, isLocked: isLocked))
         .onChange(of: MiniAppRegistry.registeredIDs) { _, _ in navigation.discardUnavailableOwners() }
         .onChange(of: navigation.activeID) { _, active in
             if active == nil {
@@ -168,12 +172,24 @@ struct MiniAppListScreen: View {
         .sheet(item: $navigation.hostSheet, onDismiss: navigation.hostSheetDidDismiss) { sheet in
             switch sheet {
             case .backup: BackupScreen(definitions: MiniAppRegistry.enabled,
-                                      lifecycleForDefinition: { MiniAppWindowOwnership.restoreLifecycle(for: $0) })
+                                      lifecycleForDefinition: { MiniAppWindowOwnership.restoreLifecycle(for: $0) },
+                                      authorizeExport: Self.authorizeExport)
             case .management: MiniAppManagementScreen()
             case .incoming: MiniAppIncomingScreen(navigation: navigation)
             case .search: MiniAppSearchContinuationScreen(navigation: navigation)
             }
         }
+    }
+
+    private struct StackIdentity: Hashable {
+        let stack: UUID
+        let isLocked: Bool
+    }
+
+    /// The exported file isn't encrypted, so it would show a locked mini app's data.
+    private static func authorizeExport(_ ids: Set<MiniAppID>) async -> MiniAppLockResult {
+        guard ids.contains(where: MiniAppRegistry.lock.isLocked) else { return .success }
+        return await MiniAppLockAuthentication.request(String(localized: "Export the data of a locked mini app"))
     }
 
     @ViewBuilder

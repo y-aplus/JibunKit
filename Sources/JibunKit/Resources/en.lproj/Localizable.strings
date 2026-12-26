@@ -173,3 +173,14 @@
 "Share the Details" = "Share the Details";
 "Details" = "Details";
 "The details can include your Apple developer team ID. Don’t post them publicly." = "The details can include your Apple developer team ID. Don’t post them publicly.";
+"Lock" = "Lock";
+"Lock %@" = "Lock %@";
+"Turn off the lock of %@" = "Turn off the lock of %@";
+"A locked mini app asks for Face ID, Touch ID or the passcode every time you open it. Its widgets, notifications, search results and shortcuts still show their contents." = "A locked mini app asks for Face ID, Touch ID or the passcode every time you open it. Its widgets, notifications, search results and shortcuts still show their contents.";
+"This mini app is locked." = "This mini app is locked.";
+"Unlock" = "Unlock";
+"Open %@" = "Open %@";
+"This device has no passcode. Set one in the Settings app, then try again." = "This device has no passcode. Set one in the Settings app, then try again.";
+"Couldn’t confirm it’s you. %@" = "Couldn’t confirm it’s you. %@";
+"Export the data of a locked mini app" = "Export the data of a locked mini app";
+"Couldn’t confirm it’s you, so no file was exported." = "Couldn’t confirm it’s you, so no file was exported.";

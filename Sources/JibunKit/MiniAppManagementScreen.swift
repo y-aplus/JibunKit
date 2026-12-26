@@ -7,6 +7,7 @@ struct MiniAppManagementScreen: View {
     @State private var deleting: MiniAppDefinition?
     @State private var errorMessage: String?
     @State private var searchText = ""
+    @State private var authenticating = false
     private let management = MiniAppRegistry.management
 
     private var filteredApps: [MiniAppDefinition] {
@@ -79,6 +80,15 @@ struct MiniAppManagementScreen: View {
                             } else {
                                 actions(for: definition)
                             }
+                            if management.isEnabled(definition.id) {
+                                Toggle("Lock", isOn: Binding(
+                                    get: { MiniAppRegistry.lock.isLocked(definition.id) },
+                                    set: { setLocked($0, for: definition) }
+                                ))
+                                .font(.subheadline)
+                                .disabled(authenticating)
+                                .accessibilityIdentifier("management.lock.\(definition.id.rawValue)")
+                            }
                             if !definition.permissions.isEmpty {
                                 Divider()
                                 ForEach(definition.permissions) { permission in
@@ -115,6 +125,7 @@ struct MiniAppManagementScreen: View {
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
+                        Text("A locked mini app asks for Face ID, Touch ID or the passcode every time you open it. Its widgets, notifications, search results and shortcuts still show their contents.")
                         Text("Consent is saved for each mini app. iOS permissions are shared by all of JibunKit and aren’t changed by allowing here.")
                         Text("Deleting removes the registration and owned data. Removing the built-in code requires a rebuild.")
                     }
@@ -192,6 +203,20 @@ struct MiniAppManagementScreen: View {
             Text("This app hasn’t declared the data to delete yet. Disabling is available.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Asks first either way: turning it on proves that the owner can unlock it.
+    private func setLocked(_ locked: Bool, for definition: MiniAppDefinition) {
+        guard !authenticating else { return }
+        errorMessage = nil
+        authenticating = true
+        Task { @MainActor in
+            defer { authenticating = false }
+            let reason = locked ? String(localized: "Lock \(definition.title)") : String(localized: "Turn off the lock of \(definition.title)")
+            let result = await MiniAppLockAuthentication.request(reason)
+            if result == .success { MiniAppRegistry.lock.setLocked(locked, for: definition.id) }
+            else { errorMessage = MiniAppLockAuthentication.message(for: result) }
         }
     }
 

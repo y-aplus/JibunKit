@@ -38,7 +38,7 @@ Lets the owner request a change, review it, install it and return to an earlier 
 - **Provider-neutral change requests** (`R15-6`): Build sends a request for one Feature to the coding agent the owner chose. Providers are adapters behind one request and result format. Changes go to a separate branch and reach the configured branch only after the checks pass and the owner merges.
 - **Return to an earlier build** (`R15-7`): choose one of the retained builds and hand it to SideStore, with a backup reminder and a warning about newer data. Done and [checked on a device](verification/2026-12-26-earlier-build-device.md); not yet released.
 - **Shared shortcuts** (`R15-8`): iCloud links for the install shortcut and a refresh shortcut. iOS 27 can share a shortcut together with its automation, which arrives turned off. Publishing depends on a device check that the actions resolve under another signing account.
-- **Per-Feature app lock** (`R15-9`): Face ID, Touch ID or passcode before a mini app opens, with stated behavior for widgets, notifications, Spotlight, App Intents and backups.
+- **Per-Feature app lock** (`R15-9`): Face ID, Touch ID or passcode before a mini app opens, with stated behavior for widgets, notifications, Spotlight, App Intents and backups. Done and [checked on a device](verification/2026-12-26-mini-app-lock.md); not yet released.
 
 Coexistence candidates (`R15-1` to `R15-5`) stay in this milestone but do not block its release. They are tied to open entries in the [coexistence ledger](coexistence-ledger.md), activated only when real derived-host Features need them:
 

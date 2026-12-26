@@ -584,7 +584,7 @@
     {
       "id": "R15-9",
       "milestone": "1.5.0",
-      "state": "planned",
+      "state": "complete",
       "title": "Per-Feature App Lock",
       "summary": "The owner can require Face ID, Touch ID or the passcode to open a mini app. The scope covers every route into the mini app and states how widgets, notifications, Spotlight, App Intents and backups behave. This is a privacy screen, not a sandbox between Features.",
       "issues": [],

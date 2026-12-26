@@ -58,4 +58,15 @@ final class SharedGroupResolverTests: XCTestCase {
             )
         }
     }
+
+    func testSignatureNamesTheGroupOnlyWithoutARecord() throws {
+        let resolver = SharedGroupResolver(signedGroup: { $0 + ".SIGNED" })
+        let logical = "group.com.jibunkit.shared"
+        XCTAssertEqual(try resolver.resolve(infoDictionary: [SharedGroupResolver.logicalGroupInfoKey: logical]),
+                       logical + ".SIGNED")
+        XCTAssertEqual(try resolver.resolve(infoDictionary: [
+            SharedGroupResolver.logicalGroupInfoKey: logical,
+            SharedGroupResolver.signedGroupsInfoKey: [logical + ".RECORDED"],
+        ]), logical + ".RECORDED")
+    }
 }

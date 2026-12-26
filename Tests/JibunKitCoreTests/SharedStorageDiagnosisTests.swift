@@ -57,7 +57,7 @@ final class SharedStorageDiagnosisTests: XCTestCase {
         try writeBundle(at: app.appendingPathComponent("PlugIns/Share.appex"), signed: nil, profile: [])
         let preferences = folder.appendingPathComponent("home/Library/Preferences")
         try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
-        try Data(count: 12).write(to: preferences.appendingPathComponent("\(group).plist"))
+        try Data(count: 12).write(to: preferences.appendingPathComponent("group.example.plist"))
 
         let diagnosis = SharedStorageDiagnosis.make(
             bundleURL: app, infoDictionary: info, homeURL: folder.appendingPathComponent("home")) { _ in nil }
@@ -105,10 +105,10 @@ final class SharedStorageDiagnosisTests: XCTestCase {
 
     func testDamagedExecutablesAreUnreadable() throws {
         let whole = try executable(groups: [group])
-        XCTAssertNotNil(SharedStorageDiagnosis.entitlements(inExecutable: whole))
+        XCTAssertNotNil(SignedEntitlements.inExecutable(whole))
         for length in 0..<whole.count {
-            XCTAssertNil(SharedStorageDiagnosis.entitlements(inExecutable: whole.prefix(length)))
+            XCTAssertNil(SignedEntitlements.inExecutable(whole.prefix(length)))
         }
-        XCTAssertNil(SharedStorageDiagnosis.entitlements(inProfile: Data("no property list".utf8)))
+        XCTAssertNil(SignedEntitlements.inProfile(Data("no property list".utf8)))
     }
 }

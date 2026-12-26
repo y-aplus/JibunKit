@@ -29,9 +29,11 @@ Use the current Tuist/Xcode path so the IPA contains native App Intents metadata
 3. Launch JibunKit and verify the feature list.
 4. Verify Counter persistence and Shortcut/widget behavior plus Reminder notifications. In Backup, test export/import and selected restore; read the selected targets and confirmation before overwrite restore.
 
-When SideStore rewrites App Groups for a personal team, it adds `ALTAppGroups` to the app's `Info.plist`. JibunKit accepts exactly one candidate equal to logical `group.com.jibunkit.shared` or that ID plus SideStore's suffix. Never commit the device/account-specific Team ID.
+SideStore renames App Groups for a personal team by adding a suffix. SideStore 0.6 and AltStore record the new name as `ALTAppGroups` in the app's `Info.plist`; SideStore 0.7 [no longer does](https://github.com/SideStore/SideStore/commit/7866508a), so without that record JibunKit reads the name from the app's own code signature. It accepts exactly one candidate equal to logical `group.com.jibunkit.shared` or that ID plus the suffix. Never commit the device/account-specific Team ID.
 
-If shared data or widgets don't work, open **Manage Mini Apps → Shared Storage**. It shows whether iOS opens the App Group folder, and which groups the app and each extension were signed with, read from the code signature and the provisioning profile. When the folder isn't available, some mini apps keep their data in the app's own folder: don't delete the app, and export a backup before reinstalling, because an install that restores the shared folder can make the app read that folder instead.
+If shared data or widgets don't work, open **Manage Mini Apps → Shared Storage**. It shows whether iOS opens the App Group folder, and which groups the app and each extension were signed with, read from the code signature and the provisioning profile. When the folder isn't available, some mini apps keep their data in the app's own folder: don't delete the app, and export a backup before reinstalling.
+
+JibunKit 1.4.0 and earlier can't open the shared folder when SideStore 0.7 signed them. The first launch of a later build copies the data from the app's own folder to the shared folder before any mini app starts. Data in use replaces older shared data of the same name, which is kept under `SharedStorageMigration` in the app's folder. If copying fails, JibunKit keeps using the app's own folder and tries again at the next launch; the **Migration** line in **Shared Storage** says which happened. The original data also stays, so a build from before this change shows the data as it was at the time of the copy. If you use such a build and then update again, the data from that build is copied over the shared data, with the same backup.
 
 ## Overwrite update
 

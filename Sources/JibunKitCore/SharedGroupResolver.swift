@@ -12,7 +12,15 @@ public struct SharedGroupResolver: Sendable {
     public static let logicalGroupInfoKey = "JibunKitAppGroup"
     public static let signedGroupsInfoKey = "ALTAppGroups"
 
-    public init() {}
+    private let signedGroup: @Sendable (String) -> String?
+
+    public init() {
+        signedGroup = { SignedSharedGroup.current.group(for: $0) }
+    }
+
+    init(signedGroup: @escaping @Sendable (String) -> String?) {
+        self.signedGroup = signedGroup
+    }
 
     public func resolve(infoDictionary: [String: Any]) throws -> String {
         guard
@@ -22,8 +30,10 @@ public struct SharedGroupResolver: Sendable {
             throw SharedGroupResolutionError.missingLogicalIdentifier
         }
 
+        // SideStore 0.7 no longer records the signed name in Info.plist, so it
+        // comes from this bundle's own signature.
         guard let signedGroupsValue = infoDictionary[Self.signedGroupsInfoKey] else {
-            return logicalIdentifier
+            return signedGroup(logicalIdentifier) ?? logicalIdentifier
         }
         guard let signedGroups = signedGroupsValue as? [String] else {
             throw SharedGroupResolutionError.invalidSignedGroups

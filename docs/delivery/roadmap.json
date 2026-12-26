@@ -534,7 +534,7 @@
     {
       "id": "R15-7",
       "milestone": "1.5.0",
-      "state": "planned",
+      "state": "complete",
       "title": "Return to an Earlier Build",
       "summary": "Build lists the retained build prereleases with date and commit and hands a chosen one to SideStore. It recommends a backup first and warns that an older build may not read data saved by a newer one.",
       "issues": [],

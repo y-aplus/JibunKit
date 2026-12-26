@@ -48,7 +48,7 @@ Build then keeps the chosen build and does not offer the builds you went back fr
 
 This changes only the app on this phone. The branch on GitHub still has the change that broke it, so the next build includes it unless you fix or revert it there.
 
-Not yet checked on a device: whether SideStore installs a lower build number over a higher one, and whether the data stays.
+Checked on an iPhone on 2026-12-26: SideStore installed a lower build number over a higher one and the data stayed. Both builds had the same code, so this does not cover data in a changed format ([record](../../docs/verification/2026-12-26-earlier-build-device.md)).
 
 ## Choosing apps to include
 

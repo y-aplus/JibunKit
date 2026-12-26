@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-26
+
 - **Mini-app lock**: **Manage Mini Apps → Lock** makes a mini app ask for Face ID, Touch ID or the passcode every time it opens, from any route, and hides it in the app switcher. Exporting its backup asks too. Widgets, notifications, search results and shortcut results still show their contents. The host now declares `NSFaceIDUsageDescription`: a derived host with a Feature that declares different text must state the agreed one in `infoPlistResolutions` and `localizedInfoPlistResolutions`, or the build stops. See [Locking a mini app](docs/guides/mini-app-lock.md). Checked on an iPhone with Face ID ([record](docs/verification/2026-12-26-mini-app-lock.md)).
 - **Shared folder with SideStore 0.7**: SideStore 0.7 stopped recording the renamed App Group in `Info.plist`, so JibunKit looked for a folder that doesn't exist: the share sheet, widget data and mini apps that need the shared folder didn't work, and settings were kept in the app's own folder. JibunKit now reads the name from its code signature, and the first launch copies the data in use to the shared folder. **Export a backup before updating.** Going back to a build from before this change shows the data as it was at that first launch. See [SideStore installation](docs/sidestore.md#first-installation). Moving the data was checked on an iPhone; the share sheet and widgets were not ([record](docs/verification/2026-12-26-shared-folder-device.md)).
 - **Shared storage check**: **Manage Mini Apps → Shared Storage** shows whether iOS opens the App Group folder and which groups the app and its extensions were signed with. When the folder can't be opened, **Inbox** now says so and links there, instead of showing an error number above "No shared data is waiting to be imported." See [SideStore installation](docs/sidestore.md#first-installation). Checked on an iPhone ([record](docs/verification/2026-12-26-shared-folder-device.md)).
@@ -282,7 +284,8 @@
 
 - App Shortcutからの加算が整数範囲を超える場合、processを停止せず保存値を維持してerrorを返すようにした。
 
-[Unreleased]: https://github.com/y-aplus/JibunKit/compare/1.4.0...HEAD
+[Unreleased]: https://github.com/y-aplus/JibunKit/compare/1.5.0...HEAD
+[1.5.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.5.0
 [1.4.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.4.0
 [1.3.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.3.0
 [1.2.0]: https://github.com/y-aplus/JibunKit/releases/tag/1.2.0

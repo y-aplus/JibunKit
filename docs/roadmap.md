@@ -31,14 +31,19 @@ Reduces manual maintenance for derived hosts and strengthens real-app onboarding
 - **Migration maturity**: Deeper mechanical rewrites and diagnostics in `jibunkit-feature.py inspect` and `migrate` for SwiftData/CoreData store placement via `MiniAppFiles`, Widget product splitting, and App Intents package wiring (`D06`, `D26`, `D27`).
 - **Simulator diagnostics**: Light/dark appearance and `en`/`ja` localization matrix plus launch hang detection in `smoke-test.yml` (`D03`, `D38`).
 
-### 1.5.0 — Phone-Driven Change Loop & Demand-Driven Coexistence
+### 1.5.0 — Shared Folder Fix, Mini-App Lock & Return to an Earlier Build
 
-Lets the owner request a change, review it, install it and return to an earlier build from the phone:
+Works with SideStore 0.7 again ([record](verification/2026-12-26-shared-folder-device.md)) and adds:
+
+- **Return to an earlier build** (`R15-7`): choose one of the retained builds and hand it to SideStore, with a backup reminder and a warning about newer data. Done and [checked on a device](verification/2026-12-26-earlier-build-device.md).
+- **Per-Feature app lock** (`R15-9`): Face ID, Touch ID or passcode before a mini app opens, with stated behavior for widgets, notifications, Spotlight, App Intents and backups. Done and [checked on a device](verification/2026-12-26-mini-app-lock.md).
+
+### 1.6.0 — Phone-Driven Change Loop & Demand-Driven Coexistence
+
+Lets the owner request a change and review it from the phone. Units keep the IDs they had when they were planned for 1.5.0:
 
 - **Provider-neutral change requests** (`R15-6`): Build sends a request for one Feature to the coding agent the owner chose. Providers are adapters behind one request and result format. Changes go to a separate branch and reach the configured branch only after the checks pass and the owner merges.
-- **Return to an earlier build** (`R15-7`): choose one of the retained builds and hand it to SideStore, with a backup reminder and a warning about newer data. Done and [checked on a device](verification/2026-12-26-earlier-build-device.md); not yet released.
 - **Shared shortcuts** (`R15-8`): iCloud links for the install shortcut and a refresh shortcut. iOS 27 can share a shortcut together with its automation, which arrives turned off. Publishing depends on a device check that the actions resolve under another signing account.
-- **Per-Feature app lock** (`R15-9`): Face ID, Touch ID or passcode before a mini app opens, with stated behavior for widgets, notifications, Spotlight, App Intents and backups. Done and [checked on a device](verification/2026-12-26-mini-app-lock.md); not yet released.
 
 Coexistence candidates (`R15-1` to `R15-5`) stay in this milestone but do not block its release. They are tied to open entries in the [coexistence ledger](coexistence-ledger.md), activated only when real derived-host Features need them:
 

@@ -30,7 +30,7 @@ class RoadmapSchemaTests(unittest.TestCase):
         self.assertEqual(data["status_document"], "docs/status.md")
         self.assertEqual(data["v1_plan"], "docs/delivery/plan.json")
         self.assertEqual(set(data["evidence_kinds"]), {"unit", "simulator", "inspection", "device"})
-        self.assertEqual(list(data["milestones"].keys()), ["1.3.0", "1.4.0", "1.5.0", "2.0.0"])
+        self.assertEqual(list(data["milestones"].keys()), ["1.3.0", "1.4.0", "1.5.0", "1.6.0", "2.0.0"])
 
         units_by_id = {}
         criterion_ids = set()

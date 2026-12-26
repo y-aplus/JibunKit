@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "status_document": "docs/status.md",
   "v1_plan": "docs/delivery/plan.json",
   "coexistence_ledger": "docs/coexistence-ledger.md",
@@ -42,9 +42,18 @@
       ]
     },
     "1.5.0": {
+      "title": "Shared Folder Fix, Mini-App Lock & Return to an Earlier Build",
+      "status": "complete",
+      "theme": "Work with SideStore 0.7, and let the owner lock a mini app and return to an earlier build from the phone.",
+      "units": [
+        "R15-7",
+        "R15-9"
+      ]
+    },
+    "1.6.0": {
       "title": "Phone-Driven Change Loop & Demand-Driven Coexistence",
       "status": "planned",
-      "theme": "Let the owner request a change, review it, install it, and return to an earlier build from the phone, without depending on one AI provider. Coexistence units R15-1 to R15-5 stay demand-driven and do not block the release.",
+      "theme": "Let the owner request a change and review it from the phone, without depending on one AI provider. Coexistence units R15-1 to R15-5 stay demand-driven and do not block the release. Units keep the IDs they had when they were planned for 1.5.0.",
       "units": [
         "R15-1",
         "R15-2",
@@ -52,9 +61,7 @@
         "R15-4",
         "R15-5",
         "R15-6",
-        "R15-7",
-        "R15-8",
-        "R15-9"
+        "R15-8"
       ]
     },
     "2.0.0": {
@@ -344,7 +351,7 @@
     },
     {
       "id": "R15-1",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "candidate-demand-driven",
       "title": "Multi-Process SQLite/SwiftData Access Helpers",
       "summary": "App + Widget/Extension multi-process SQLite/SwiftData coordination helpers using MiniAppFiles, added when real derived-host Features require concurrent extension writes.",
@@ -379,7 +386,7 @@
     },
     {
       "id": "R15-2",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "candidate-demand-driven",
       "title": "Shared CMMotionManager Coordinator",
       "summary": "Optional shared CMMotionManager arbitration layer if concurrent raw-sensor Features in a derived host observe update-rate degradation.",
@@ -413,7 +420,7 @@
     },
     {
       "id": "R15-3",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "candidate-demand-driven",
       "title": "FoundationModels Rate-Limit Arbitration",
       "summary": "Cooperative quota arbitration for Apple FoundationModels only if app-wide rate-limit contention across Features is observed in practice.",
@@ -447,7 +454,7 @@
     },
     {
       "id": "R15-4",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "candidate-demand-driven",
       "title": "Focus Filter Stale-Feature Cleanup",
       "summary": "Cleans or reconciles persisted Show Mini Apps Focus filter selections that reference Features removed or excluded from the host build.",
@@ -474,7 +481,7 @@
     },
     {
       "id": "R15-5",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "candidate-demand-driven",
       "title": "HealthKit, MapKit, and PhotosUI Integration Guides",
       "summary": "Focused coexistence guides and consent patterns for HealthKit, MapKit, and PhotosUI based on derived-host Feature usage.",
@@ -494,7 +501,7 @@
     },
     {
       "id": "R15-6",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "planned",
       "title": "Provider-Neutral Change Requests from Build",
       "summary": "Build sends a written request for one Feature to a coding agent chosen by the owner. The request and result formats are independent of the provider; each provider is a small adapter. The agent works on a separate branch, the existing checks run in a job without agent credentials, and the owner merges after reviewing the diff and Simulator screenshots.",
@@ -558,7 +565,7 @@
     },
     {
       "id": "R15-8",
-      "milestone": "1.5.0",
+      "milestone": "1.6.0",
       "state": "planned",
       "title": "Shared Install and Refresh Shortcuts",
       "summary": "Offers iCloud links to a ready-made Install JibunKit shortcut and a refresh shortcut. On iOS 27 the refresh shortcut includes its automation, which arrives turned off; on iOS 26 the owner adds the automation by hand. Manual setup stays available.",

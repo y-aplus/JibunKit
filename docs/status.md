@@ -1,6 +1,8 @@
 # Release and development status
 
-Updated 2026-12-18. **Stable: 1.4.0/build20**, published on 2026-12-18. It adds phone-driven derived-host upstream auto-sync, deeper mechanical migration for SwiftData/Core Data/WidgetKit/App Intents apps, faster targeted and multi-variant Simulator launch checks with hang detection, and fixes for bundled Feature exclusion (`#25`), worker claiming (`#26`), and Builder SideStore install/polling, listed in the [release notes](releases/release-notes-1.4.0.md).
+Updated 2026-12-26. **Release candidate: 1.5.0/build21** ([release notes](releases/release-notes-1.5.0.md), [verification record](verification/2026-12-26-1.5-release.md)).
+
+**Stable: 1.4.0/build20**, published on 2026-12-18. It adds phone-driven derived-host upstream auto-sync, deeper mechanical migration for SwiftData/Core Data/WidgetKit/App Intents apps, faster targeted and multi-variant Simulator launch checks with hang detection, and fixes for bundled Feature exclusion (`#25`), worker claiming (`#26`), and Builder SideStore install/polling, listed in the [release notes](releases/release-notes-1.4.0.md).
 
 - Build source `2143a91bf259c61d963bb5e19c13a721f2a5805f`, run 50246190318; IPA 6,017,269 bytes, SHA-256 `03577a859fc487e9c31e9d2c7a25cc7bf3faea2ac6913c29936471b803ed8c57`. Pre-release CI runs (`49230030999`, `50026575682`, `50028143065`, `50135399281`, `50135404451`), the 2026-12-18 physical-device checks and their boundaries are in the [verification record](verification/2026-12-18-1.4-release.md).
 - Not device-checked: standalone upstream-only `1.4.0/build20` IPA install (device checks ran on a derived host; the polling cancellation fix is verified by unit tests and CI), `MiniAppLocationService` one-time fix, significant-change monitoring and visit monitoring (`#20`, unit-tested `33/33` only), Core Motion concurrent raw sensors (`D42`), notification silencing by the Focus filter (`D39`), and the notification Service and Content extensions (`D37`).

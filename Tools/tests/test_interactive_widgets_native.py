@@ -55,7 +55,7 @@ class InteractiveWidgetsNativeMetadataTests(unittest.TestCase):
             CHECKER.assert_owner_metadata(malformed, "A", "malformed actions")
 
     def test_project_versions_reads_constants_and_rejects_missing_or_duplicate(self):
-        self.assertEqual(CHECKER.project_versions(ROOT / "Project.swift"), ("1.4.0", "20"))
+        self.assertEqual(CHECKER.project_versions(ROOT / "Project.swift"), ("1.5.0", "21"))
         with tempfile.TemporaryDirectory() as temporary:
             missing = Path(temporary) / "Missing.swift"
             missing.write_text('let other = "1.2.0"\n', encoding="utf-8")

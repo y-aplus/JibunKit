@@ -129,6 +129,16 @@ struct MiniAppManagementScreen: View {
                 } footer: {
                     Text("Reports from iOS about times JibunKit stopped or froze, to share with whoever fixes the app.")
                 }
+                Section {
+                    NavigationLink {
+                        SharedStorageScreen()
+                    } label: {
+                        Label("Shared Storage", systemImage: "folder.badge.gearshape")
+                    }
+                    .accessibilityIdentifier("management.sharedStorage")
+                } footer: {
+                    Text("Whether the app, its widgets and the share sheet can use the same folder.")
+                }
             }
             .accessibilityIdentifier("management.list")
             .navigationTitle("Manage Mini Apps")

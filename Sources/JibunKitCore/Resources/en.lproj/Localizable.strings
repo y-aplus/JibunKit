@@ -14,3 +14,6 @@
 "Couldn’t read it as a regular file (notRegularFile)." = "Couldn’t read it as a regular file (notRegularFile).";
 "Couldn’t coordinate saving or deleting the received data (coordinationFailed)." = "Couldn’t coordinate saving or deleting the received data (coordinationFailed).";
 "External account data owned by this Feature" = "External account data owned by this Feature";
+"iOS doesn’t let this app open its shared folder (unavailableGroupContainer)." = "iOS doesn’t let this app open its shared folder (unavailableGroupContainer).";
+"This file name can’t be used (invalidFileName)." = "This file name can’t be used (invalidFileName).";
+"The storage folder isn’t valid (invalidContainerURL)." = "The storage folder isn’t valid (invalidContainerURL).";

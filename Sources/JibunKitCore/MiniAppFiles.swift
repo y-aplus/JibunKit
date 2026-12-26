@@ -6,6 +6,16 @@ public enum MiniAppFileError: Error, Equatable, Sendable {
     case invalidContainerURL
 }
 
+extension MiniAppFileError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .unavailableGroupContainer: String(localized: "iOS doesn’t let this app open its shared folder (unavailableGroupContainer).", bundle: .module)
+        case .invalidFileName: String(localized: "This file name can’t be used (invalidFileName).", bundle: .module)
+        case .invalidContainerURL: String(localized: "The storage folder isn’t valid (invalidContainerURL).", bundle: .module)
+        }
+    }
+}
+
 /// Feature-owned files, independent of their encoding or database engine.
 /// This is namespace organization, not a security sandbox between Features.
 public struct MiniAppFiles: Sendable {

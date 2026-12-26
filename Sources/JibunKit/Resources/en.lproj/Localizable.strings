@@ -163,3 +163,13 @@
 "1. Tap Create Shortcut above to open the Shortcuts app." = "1. Tap Create Shortcut above to open the Shortcuts app.";
 "2. Search for JibunKit, add “Open Mini App”, and choose %@." = "2. Search for JibunKit, add “Open Mini App”, and choose %@.";
 "3. Tap the shortcut’s Share or menu button and choose “Add to Home Screen”." = "3. Tap the shortcut’s Share or menu button and choose “Add to Home Screen”.";
+"Can’t check for shared data" = "Can’t check for shared data";
+"Check Shared Storage" = "Check Shared Storage";
+"Shared Storage" = "Shared Storage";
+"Whether the app, its widgets and the share sheet can use the same folder." = "Whether the app, its widgets and the share sheet can use the same folder.";
+"The shared folder is available" = "The shared folder is available";
+"The shared folder isn’t available" = "The shared folder isn’t available";
+"Receiving from the share sheet and showing data in widgets may not work. Mini apps may be saving their data in the app’s own folder, so don’t delete JibunKit, and export a backup before you install it again." = "Receiving from the share sheet and showing data in widgets may not work. Mini apps may be saving their data in the app’s own folder, so don’t delete JibunKit, and export a backup before you install it again.";
+"Share the Details" = "Share the Details";
+"Details" = "Details";
+"The details can include your Apple developer team ID. Don’t post them publicly." = "The details can include your Apple developer team ID. Don’t post them publicly.";

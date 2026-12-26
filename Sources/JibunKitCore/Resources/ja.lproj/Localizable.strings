@@ -14,3 +14,6 @@
 "Couldn’t read it as a regular file (notRegularFile)." = "通常のファイルとして読み込めませんでした（notRegularFile）。";
 "Couldn’t coordinate saving or deleting the received data (coordinationFailed)." = "受信データの保存・削除を調停できませんでした（coordinationFailed）。";
 "External account data owned by this Feature" = "このFeatureが所有する外部アカウントのデータ";
+"iOS doesn’t let this app open its shared folder (unavailableGroupContainer)." = "アプリの共有フォルダを開けません（unavailableGroupContainer）。";
+"This file name can’t be used (invalidFileName)." = "このファイル名は使えません（invalidFileName）。";
+"The storage folder isn’t valid (invalidContainerURL)." = "保存先のフォルダが正しくありません（invalidContainerURL）。";

@@ -163,3 +163,13 @@
 "1. Tap Create Shortcut above to open the Shortcuts app." = "1. 上の「ショートカットを作成」をタップしてショートカットアプリを開きます。";
 "2. Search for JibunKit, add “Open Mini App”, and choose %@." = "2. 「JibunKit」を検索して「ミニアプリを開く」を追加し、%@ を選びます。";
 "3. Tap the shortcut’s Share or menu button and choose “Add to Home Screen”." = "3. ショートカットの共有（またはメニュー）から「ホーム画面に追加」を選びます。";
+"Can’t check for shared data" = "共有データを確認できません";
+"Check Shared Storage" = "共有フォルダを確認";
+"Shared Storage" = "共有フォルダ";
+"Whether the app, its widgets and the share sheet can use the same folder." = "アプリ本体・ウィジェット・共有シートが同じフォルダを使えるかを確認します。";
+"The shared folder is available" = "共有フォルダを使えます";
+"The shared folder isn’t available" = "共有フォルダを使えません";
+"Receiving from the share sheet and showing data in widgets may not work. Mini apps may be saving their data in the app’s own folder, so don’t delete JibunKit, and export a backup before you install it again." = "共有シートからの受け取りや、ウィジェットでのデータ表示ができないことがあります。ミニアプリのデータがアプリ本体側に保存されている可能性があるため、JibunKitを削除せず、入れ直す前にバックアップを書き出してください。";
+"Share the Details" = "詳細を共有";
+"Details" = "詳細";
+"The details can include your Apple developer team ID. Don’t post them publicly." = "詳細にはApple開発者チームIDが含まれることがあります。公開の場には載せないでください。";

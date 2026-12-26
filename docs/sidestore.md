@@ -31,6 +31,8 @@ Use the current Tuist/Xcode path so the IPA contains native App Intents metadata
 
 When SideStore rewrites App Groups for a personal team, it adds `ALTAppGroups` to the app's `Info.plist`. JibunKit accepts exactly one candidate equal to logical `group.com.jibunkit.shared` or that ID plus SideStore's suffix. Never commit the device/account-specific Team ID.
 
+If shared data or widgets don't work, open **Manage Mini Apps → Shared Storage**. It shows whether iOS opens the App Group folder, and which groups the app and each extension were signed with, read from the code signature and the provisioning profile. When the folder isn't available, some mini apps keep their data in the app's own folder: don't delete the app, and export a backup before reinstalling, because an install that restores the shared folder can make the app read that folder instead.
+
 ## Overwrite update
 
 To preserve data, do not delete the current app. Install the new IPA over it and keep:

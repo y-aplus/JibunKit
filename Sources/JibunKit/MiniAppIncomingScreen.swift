@@ -8,6 +8,9 @@ struct MiniAppIncomingScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [Row] = []
     @State private var message: String?
+    /// Why the received data can’t be read. The list is unknown then, not empty.
+    @State private var readFailure: String?
+    @State private var hasLoaded = false
     @State private var operation: Task<Void, Never>?
     @State private var discardTarget: Row?
 
@@ -47,7 +50,15 @@ struct MiniAppIncomingScreen: View {
                     }
                 }
                 Section("Not Imported") {
-                    if rows.isEmpty { Text("No shared data is waiting to be imported.") }
+                    if let readFailure {
+                        Label("Can’t check for shared data", systemImage: "exclamationmark.triangle")
+                            .accessibilityIdentifier("incoming.unreadable")
+                        Text(readFailure).font(.callout).foregroundStyle(.secondary)
+                        NavigationLink { SharedStorageScreen() } label: { Text("Check Shared Storage") }
+                            .accessibilityIdentifier("incoming.sharedStorage")
+                    } else if rows.isEmpty, hasLoaded {
+                        Text("No shared data is waiting to be imported.")
+                    }
                     ForEach(rows) { row in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(MiniAppRegistry.all.first(where: { $0.id == row.owner })?.title ?? row.owner.rawValue)
@@ -111,12 +122,17 @@ struct MiniAppIncomingScreen: View {
                 listing.receipts.map { Row(id: $0.id, owner: owner, receipt: $0) }
                     + listing.unreadableIDs.map { Row(id: $0, owner: owner, receipt: nil) }
             }
+            readFailure = nil
+            hasLoaded = true
             if let error = MiniAppRegistry.incomingCatalogError { message = String(localized: "Updating the destinations failed: \(error)") }
             if !failures.isEmpty {
                 let list = failures.formatted(.list(type: .and))
                 message = String(localized: "Some destinations can’t be read: \(list)")
             }
-        } catch { message = error.localizedDescription }
+        } catch {
+            rows = []
+            readFailure = error.localizedDescription
+        }
     }
 
     private func savePrepared(for owner: MiniAppID) {

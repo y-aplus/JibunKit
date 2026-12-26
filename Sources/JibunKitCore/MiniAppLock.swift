@@ -85,17 +85,8 @@ public final class MiniAppLockSession {
     #endif
     private let authenticate: Authenticate
     /// Called synchronously, before iOS takes the app switcher's picture.
-    #if os(iOS)
-    @ObservationIgnored
-    #endif
     public var onChange: (@MainActor () -> Void)?
-    #if os(iOS)
-    @ObservationIgnored
-    #endif
     private var attempt: UUID?
-    #if os(iOS)
-    @ObservationIgnored
-    #endif
     private var asked = false
 
     public init(store: MiniAppLockStore, authenticate: @escaping Authenticate) {

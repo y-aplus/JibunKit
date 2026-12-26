@@ -47,7 +47,9 @@ The same optional context is available to `set`, `remove(account:)`, and
 `removeAll()`. Namespace queries remain restricted to the Feature, service,
 account, and optional access group; access control never broadens deletion.
 
-Face ID use requires the host application's `NSFaceIDUsageDescription`.
+Face ID use requires the host application's `NSFaceIDUsageDescription`, which the
+host declares for [locked mini apps](mini-app-lock.md). A Feature that declares
+different text needs a resolution in the host.
 Availability and successful authentication depend on the device, passcode,
 enrollment, entitlements, and current OS state, so handle returned Security
 errors rather than assuming a prompt can succeed.

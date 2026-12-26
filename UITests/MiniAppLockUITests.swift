@@ -76,12 +76,17 @@ final class MiniAppLockUITests: XCTestCase {
         tap(app.buttons["miniapp.counter"])
         expectLockedThenUnlock("reopened")
 
-        // The app switcher shows the cover, and leaving locks it.
+        // The app switcher shows the cover. Coming straight back doesn't ask.
         let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
         bottom.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
                      withVelocity: .slow, thenHoldForDuration: 1)
         Thread.sleep(forTimeInterval: 1)
         capture("app-switcher")
+        app.activate()
+        XCTAssertTrue(value.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(unlock.exists)
+
+        // Leaving JibunKit locks it.
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
         app.activate()

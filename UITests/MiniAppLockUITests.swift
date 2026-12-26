@@ -1,8 +1,8 @@
 import XCTest
 import notify
 
-/// Uses the Simulator's simulated Face ID. It proves the host's gating, not
-/// biometric hardware or SideStore signing.
+/// Checks when the host shows, hides and asks. A Debug build answers in place of
+/// iOS, so this proves nothing about Face ID, the passcode or signing.
 @MainActor
 final class MiniAppLockUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.jibunkit.app")
@@ -12,20 +12,10 @@ final class MiniAppLockUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func enrollFace(_ enrolled: Bool) {
-        var token: Int32 = 0
-        notify_register_check("com.apple.BiometricKit.enrollmentChanged", &token)
-        notify_set_state(token, enrolled ? 1 : 0)
-        notify_post("com.apple.BiometricKit.enrollmentChanged")
-        notify_cancel(token)
-    }
-
-    /// The first use also asks whether JibunKit may use Face ID.
-    private func matchFace() {
-        let allow = springboard.alerts.buttons.element(boundBy: 1)
-        if allow.waitForExistence(timeout: 2) { allow.tap() }
+    /// Answers the Debug stand-in for the system prompt.
+    private func confirmOwner() {
         Thread.sleep(forTimeInterval: 1.5)
-        notify_post("com.apple.BiometricKit_Sim.pearl.match")
+        notify_post("com.jibunkit.debug.unlock")
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -54,7 +44,7 @@ final class MiniAppLockUITests: XCTestCase {
         let expected = locked ? "1" : "0"
         if toggle.value as? String != expected {
             toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
-            matchFace()
+            confirmOwner()
         }
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed, app.debugDescription)
@@ -62,20 +52,19 @@ final class MiniAppLockUITests: XCTestCase {
         tap(app.buttons["Close"])
     }
 
-    /// Locked, without the mini app's content, until Face ID matches.
+    /// Locked, without the mini app's content, until the owner is confirmed.
     private func expectLockedThenUnlock(_ step: String) {
         XCTAssertTrue(unlock.waitForExistence(timeout: 10), "\(step): \(app.debugDescription)")
         XCTAssertFalse(value.exists, step)
         capture("lock-\(step)")
-        matchFace()
+        confirmOwner()
         XCTAssertTrue(value.waitForExistence(timeout: 10), "\(step): \(app.debugDescription)")
         XCTAssertFalse(unlock.exists, step)
         capture("unlocked-\(step)")
     }
 
     func testLockedMiniAppAsksOnEveryWayIn() throws {
-        enrollFace(true)
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-JibunKitSimulatedUnlock", "YES"]
         app.launch()
         setLock(true)
 
@@ -103,15 +92,21 @@ final class MiniAppLockUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
         app.terminate()
         XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "jibunkit://mini-app/counter")))
-        expectLockedThenUnlock("cold-link")
+        // This launch has no stand-in: iOS asks, and nobody answers.
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(value.exists, app.debugDescription)
+        capture("lock-cold-link")
+
+        app.terminate()
+        app.launch()
+        expectLockedThenUnlock("relaunched")
 
         // Another mini app isn't affected.
         XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "jibunkit://mini-app/reminder")))
         XCTAssertTrue(app.buttons["miniapp.back-to-list"].waitForExistence(timeout: 10))
         XCTAssertFalse(unlock.waitForExistence(timeout: 2))
 
-        app.terminate()
-        app.launch()
         setLock(false)
         tap(app.buttons["miniapp.counter"])
         XCTAssertTrue(value.waitForExistence(timeout: 10))

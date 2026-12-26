@@ -3,6 +3,9 @@ import JibunKitCore
 import LocalAuthentication
 import SwiftUI
 import UIKit
+#if DEBUG && targetEnvironment(simulator)
+import notify
+#endif
 
 /// Face ID or Touch ID, then the passcode, as iOS offers them.
 @MainActor
@@ -12,6 +15,9 @@ enum MiniAppLockAuthentication {
     private static var current: LAContext?
 
     static func request(_ reason: String) async -> MiniAppLockResult {
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "JibunKitSimulatedUnlock") { return await simulatedRequest() }
+        #endif
         current?.invalidate()
         let context = LAContext()
         current = context
@@ -22,6 +28,24 @@ enum MiniAppLockAuthentication {
             }
         }
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// UI tests can't answer the system prompt, so they post this instead.
+    private static func simulatedRequest() async -> MiniAppLockResult {
+        var token: Int32 = 0
+        var posted: Int32 = 0
+        notify_register_check("com.jibunkit.debug.unlock", &token)
+        defer { notify_cancel(token) }
+        // The first check always reports a change.
+        notify_check(token, &posted)
+        for _ in 0..<600 {
+            try? await Task.sleep(for: .milliseconds(100))
+            notify_check(token, &posted)
+            if posted != 0 { return .success }
+        }
+        return .cancelled
+    }
+    #endif
 
     static func unlock(_ id: MiniAppID) async -> MiniAppLockResult {
         let title = MiniAppRegistry.all.first { $0.id == id }?.title ?? id.rawValue

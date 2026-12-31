@@ -78,11 +78,6 @@ struct MiniAppSwitcherScreen: View {
 }
 
 private struct SwitcherCardView: View {
-    private enum DragAxis {
-        case horizontal
-        case vertical
-    }
-
     let miniApp: MiniAppDefinition
     let snapshot: UIImage?
     let isLocked: Bool
@@ -92,7 +87,6 @@ private struct SwitcherCardView: View {
     let onClose: @MainActor () -> Void
 
     @State private var verticalOffset: CGFloat = 0
-    @State private var dragAxis: DragAxis?
     @State private var isDismissing = false
 
     var body: some View {
@@ -139,33 +133,30 @@ private struct SwitcherCardView: View {
             guard !isDismissing else { return }
             onOpen()
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
-                .onChanged { value in
+        .gesture(
+            VerticalDismissPanGesture(
+                isEnabled: !isDismissing,
+                onChanged: { translationY in
                     guard !isDismissing else { return }
-                    if dragAxis == nil {
-                        let horizontal = abs(value.translation.width)
-                        let vertical = abs(value.translation.height)
-                        if vertical > horizontal * 1.25 && value.translation.height < 0 {
-                            dragAxis = .vertical
-                        } else if horizontal > 6 || value.translation.height > 6 {
-                            dragAxis = .horizontal
-                        }
-                    }
-                    guard dragAxis == .vertical else { return }
-                    verticalOffset = min(0, value.translation.height)
-                }
-                .onEnded { value in
-                    defer { dragAxis = nil }
-                    guard dragAxis == .vertical, !isDismissing else { return }
-                    if value.translation.height < -110 || value.predictedEndTranslation.height < -180 {
+                    verticalOffset = min(0, translationY)
+                },
+                onEnded: { translationY, velocityY in
+                    guard !isDismissing else { return }
+                    if translationY < -110 || (translationY < -40 && velocityY < -650) {
                         dismissCard()
                     } else {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
                             verticalOffset = 0
                         }
                     }
+                },
+                onCancelled: {
+                    guard !isDismissing else { return }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                        verticalOffset = 0
+                    }
                 }
+            )
         )
         .contextMenu {
             Button(role: .destructive, action: dismissCard) {
@@ -245,6 +236,70 @@ private struct SwitcherCardView: View {
                 }
             }
             .padding(24)
+        }
+    }
+}
+
+/// Direction-locked vertical pan recognizer that only begins for upward drags
+/// so horizontal drags starting anywhere on a switcher card pass straight
+/// through to the surrounding horizontal `ScrollView`.
+private struct VerticalDismissPanGesture: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let onChanged: @MainActor (CGFloat) -> Void
+    let onEnded: @MainActor (CGFloat, CGFloat) -> Void
+    let onCancelled: @MainActor () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let referenceView = recognizer.view?.window ?? recognizer.view
+        let translation = recognizer.translation(in: referenceView)
+        let velocity = recognizer.velocity(in: referenceView)
+
+        switch recognizer.state {
+        case .began, .changed:
+            onChanged(translation.y)
+        case .ended:
+            onEnded(translation.y, velocity.y)
+        case .cancelled, .failed:
+            onCancelled()
+        default:
+            break
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let referenceView = pan.view?.window ?? pan.view
+            let translation = pan.translation(in: referenceView)
+            let velocity = pan.velocity(in: referenceView)
+
+            let dx: CGFloat
+            let dy: CGFloat
+            if abs(translation.x) > 0.5 || abs(translation.y) > 0.5 {
+                dx = translation.x
+                dy = translation.y
+            } else {
+                dx = velocity.x
+                dy = velocity.y
+            }
+
+            return dy < 0 && abs(dy) > abs(dx) * 1.25
         }
     }
 }

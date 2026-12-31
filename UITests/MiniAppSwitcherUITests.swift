@@ -20,6 +20,29 @@ final class MiniAppSwitcherUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
+    private func dragHorizontally(on card: XCUIElement, dx: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: dx, dy: 0))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    private func waitUntilCentered(_ card: XCUIElement, timeout: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        let targetX = app.frame.midX
+        while Date() < deadline {
+            if card.exists, abs(card.frame.midX - targetX) < 60 {
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTFail(
+            "Expected card to be centered near \(targetX), got frame \(card.frame). \(app.debugDescription)",
+            file: file,
+            line: line
+        )
+    }
+
     private func ensureHome() {
         if app.buttons["management.open"].waitForExistence(timeout: 2) { return }
         if app.buttons["switcher.home"].exists {
@@ -51,7 +74,15 @@ final class MiniAppSwitcherUITests: XCTestCase {
         back.press(forDuration: 0.8)
 
         let reminderCard = app.buttons["switcher.card.reminder"]
+        let counterCard = app.buttons["switcher.card.counter"]
         XCTAssertTrue(reminderCard.waitForExistence(timeout: 10), app.debugDescription)
+        waitUntilCentered(reminderCard)
+
+        // Swiping horizontally starting directly on the card window scrolls between cards.
+        dragHorizontally(on: reminderCard, dx: -220)
+        waitUntilCentered(counterCard)
+        dragHorizontally(on: counterCard, dx: 220)
+        waitUntilCentered(reminderCard)
 
         // Tapping empty space above the cards returns to the home launcher.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
@@ -70,7 +101,6 @@ final class MiniAppSwitcherUITests: XCTestCase {
         tap(app.buttons["miniapp.counter"])
         XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
         back.tap()
-        let counterCard = app.buttons["switcher.card.counter"]
         XCTAssertTrue(counterCard.waitForExistence(timeout: 10), app.debugDescription)
 
         // Reopen counter from switcher, then touch-and-hold to jump straight to home.

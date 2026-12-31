@@ -10,6 +10,7 @@ private final class LauncherState {
     private let preferences: MiniAppLauncherPreferences
     var layout: MiniAppLauncherLayout
     var sortOrder: MiniAppLauncherSortOrder
+    var backButtonAction: MiniAppBackButtonAction
     var pinnedIDs: [MiniAppID]
     var customOrderIDs: [MiniAppID]
 
@@ -17,6 +18,7 @@ private final class LauncherState {
         self.preferences = preferences
         self.layout = preferences.layout
         self.sortOrder = preferences.sortOrder
+        self.backButtonAction = preferences.backButtonAction
         self.pinnedIDs = preferences.pinnedIDs
         self.customOrderIDs = preferences.customOrderIDs
     }
@@ -29,6 +31,11 @@ private final class LauncherState {
     func setSortOrder(_ next: MiniAppLauncherSortOrder) {
         sortOrder = next
         preferences.sortOrder = next
+    }
+
+    func setBackButtonAction(_ next: MiniAppBackButtonAction) {
+        backButtonAction = next
+        preferences.backButtonAction = next
     }
 
     func isPinned(_ id: MiniAppID) -> Bool {
@@ -99,6 +106,46 @@ struct MiniAppListScreen: View {
         launcherState.ordered(shownApps, recent: recentSnapshot)
     }
 
+    private var switcherApps: [MiniAppDefinition] {
+        let byID = Dictionary(shownApps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return navigation.visibleSwitcherIDs.compactMap { byID[$0] }
+    }
+
+    private var backButtonLabel: String {
+        switch launcherState.backButtonAction {
+        case .homeOnTap: String(localized: "Mini Apps")
+        case .switcherOnTap: String(localized: "App Switcher")
+        }
+    }
+
+    private var backButtonHint: String {
+        switch launcherState.backButtonAction {
+        case .homeOnTap: String(localized: "Touch and hold to open the app switcher.")
+        case .switcherOnTap: String(localized: "Touch and hold to open the home screen.")
+        }
+    }
+
+    private var backButtonLongPressTitle: String {
+        switch launcherState.backButtonAction {
+        case .homeOnTap: String(localized: "App Switcher")
+        case .switcherOnTap: String(localized: "Home Screen")
+        }
+    }
+
+    private func handleBackTap() {
+        switch launcherState.backButtonAction {
+        case .homeOnTap: navigation.showList()
+        case .switcherOnTap: navigation.showSwitcher()
+        }
+    }
+
+    private func handleBackLongPress() {
+        switch launcherState.backButtonAction {
+        case .homeOnTap: navigation.showSwitcher()
+        case .switcherOnTap: navigation.showList()
+        }
+    }
+
     var body: some View {
         let owner = navigation.activeID
         let isLocked = !navigation.lock.showsContent
@@ -124,30 +171,36 @@ struct MiniAppListScreen: View {
                     .toolbar {
                         if isLocked || navigation.path.isEmpty {
                             ToolbarItem(placement: .topBarLeading) {
-                                // Tap returns to the list; a long press switches
-                                // Features. The host keeps the bottom edge free.
-                                Menu {
-                                    Button("All Mini Apps", systemImage: "square.grid.2x2") { navigation.showList() }
-                                        .accessibilityIdentifier("miniapp.switch.list")
-                                    Section("Switch") {
-                                        ForEach(shownApps.filter { $0.id != owner }) { other in
-                                            Button { navigation.open(other.id) } label: {
-                                                Label { Text(verbatim: other.title) } icon: { other.icon }
-                                            }
-                                            .accessibilityIdentifier("miniapp.switch.\(other.id.rawValue)")
-                                        }
-                                    }
-                                } label: {
-                                    Label("Mini Apps", systemImage: "chevron.left")
-                                } primaryAction: {
-                                    navigation.showList()
-                                }
-                                .accessibilityLabel("Mini Apps")
-                                .accessibilityHint("Touch and hold to switch to another mini app.")
-                                .accessibilityIdentifier("miniapp.back-to-list")
+                                // Tap and touch-and-hold navigate directly between
+                                // the home launcher and the in-app switcher.
+                                // The host keeps the bottom edge free.
+                                MiniAppBackButton(
+                                    accessibilityLabelText: backButtonLabel,
+                                    accessibilityHintText: backButtonHint,
+                                    longPressActionTitle: backButtonLongPressTitle,
+                                    onTap: handleBackTap,
+                                    onLongPress: handleBackLongPress
+                                )
                             }
                         }
                     }
+            } else if navigation.launcherSurface == .switcher && !switcherApps.isEmpty {
+                MiniAppSwitcherScreen(
+                    apps: switcherApps,
+                    snapshots: navigation.snapshots,
+                    isLocked: { MiniAppRegistry.lock.isLocked($0) },
+                    onOpen: { navigation.open($0) },
+                    onClose: { id in
+                        withAnimation(.snappy(duration: 0.25)) {
+                            navigation.closeInSwitcher(id)
+                        }
+                    },
+                    onGoHome: {
+                        withAnimation(.snappy(duration: 0.25)) {
+                            navigation.showList()
+                        }
+                    }
+                )
             } else {
                 launcher
             }
@@ -156,6 +209,8 @@ struct MiniAppListScreen: View {
         // Rebuild the stack for its owner while retaining that owner's path.
         .id(StackIdentity(stack: navigation.stackID, isLocked: isLocked))
         .onChange(of: MiniAppRegistry.registeredIDs) { _, _ in navigation.discardUnavailableOwners() }
+        .onChange(of: MiniAppRegistry.lock.lockedIDs) { _, _ in navigation.syncSwitcherState() }
+        .onChange(of: MiniAppRegistry.focus.shownIDs) { _, _ in navigation.syncSwitcherState() }
         .onChange(of: navigation.activeID) { _, active in
             if active == nil {
                 recentSnapshot = MiniAppRegistry.recentUsage.ids
@@ -202,6 +257,7 @@ struct MiniAppListScreen: View {
             }
         }
         .navigationTitle("Mini Apps")
+        .toolbar(.visible, for: .navigationBar)
         .searchable(text: $searchText, prompt: "Search by app name or ID")
         .overlay {
             if matchingApps.isEmpty && !trimmedSearch.isEmpty {
@@ -250,6 +306,20 @@ struct MiniAppListScreen: View {
                                 Label("Name", systemImage: launcherState.sortOrder == .alphabetical ? "checkmark" : "textformat.abc")
                             }
                         }
+                        Section("Back Button") {
+                            Button {
+                                launcherState.setBackButtonAction(.homeOnTap)
+                            } label: {
+                                Label("Tap: Home, Hold: Switcher", systemImage: launcherState.backButtonAction == .homeOnTap ? "checkmark" : "chevron.left")
+                            }
+                            .accessibilityIdentifier("launcher.backButton.homeOnTap")
+                            Button {
+                                launcherState.setBackButtonAction(.switcherOnTap)
+                            } label: {
+                                Label("Tap: Switcher, Hold: Home", systemImage: launcherState.backButtonAction == .switcherOnTap ? "checkmark" : "square.stack")
+                            }
+                            .accessibilityIdentifier("launcher.backButton.switcherOnTap")
+                        }
                         if shownApps.count > 1 {
                             Button {
                                 launcherState.setLayout(.list)
@@ -273,6 +343,16 @@ struct MiniAppListScreen: View {
             ToolbarItem(placement: .bottomBar) {
                 Button("Inbox", systemImage: "tray.and.arrow.down") { navigation.requestHostSheet(.incoming) }
                     .accessibilityIdentifier("incoming.open")
+            }
+            if !switcherApps.isEmpty {
+                ToolbarItem(placement: .bottomBar) {
+                    Button("App Switcher", systemImage: "square.stack") {
+                        withAnimation(.snappy(duration: 0.25)) {
+                            navigation.showSwitcher()
+                        }
+                    }
+                    .accessibilityIdentifier("launcher.switcher.open")
+                }
             }
             if UIApplication.shared.supportsMultipleScenes {
                 ToolbarItem(placement: .bottomBar) {
@@ -500,7 +580,14 @@ struct MiniAppListScreen: View {
     }
 
     private func iconBadge(for miniApp: MiniAppDefinition, size: CGFloat, cornerRadius: CGFloat) -> some View {
-        let tint = Self.color(for: miniApp)
+        MiniAppAppearance.iconBadge(for: miniApp, size: size, cornerRadius: cornerRadius)
+    }
+}
+
+enum MiniAppAppearance {
+    @MainActor
+    static func iconBadge(for miniApp: MiniAppDefinition, size: CGFloat, cornerRadius: CGFloat) -> some View {
+        let tint = color(for: miniApp)
         return ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(tint.gradient)
@@ -511,7 +598,7 @@ struct MiniAppListScreen: View {
         }
     }
 
-    private static func color(for miniApp: MiniAppDefinition) -> Color {
+    static func color(for miniApp: MiniAppDefinition) -> Color {
         switch MiniAppTintPalette.resolvedName(explicit: miniApp.tintColorName, for: miniApp.id) {
         case "blue": .blue
         case "indigo": .indigo

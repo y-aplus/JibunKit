@@ -15,13 +15,16 @@ final class MiniAppLauncherPreferencesTests: XCTestCase {
         let prefs = MiniAppLauncherPreferences(defaults: makeDefaults())
         XCTAssertEqual(prefs.layout, .list)
         XCTAssertEqual(prefs.sortOrder, .custom)
+        XCTAssertEqual(prefs.backButtonAction, .homeOnTap)
         XCTAssertEqual(prefs.pinnedIDs, [])
         XCTAssertEqual(prefs.customOrderIDs, [])
 
         prefs.layout = .grid
         prefs.sortOrder = .recent
+        prefs.backButtonAction = .switcherOnTap
         XCTAssertEqual(prefs.layout, .grid)
         XCTAssertEqual(prefs.sortOrder, .recent)
+        XCTAssertEqual(prefs.backButtonAction, .switcherOnTap)
     }
 
     func testPinningCustomOrderRecentAndAlphabeticalOrdering() {

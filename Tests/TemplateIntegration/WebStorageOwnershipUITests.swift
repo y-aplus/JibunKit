@@ -78,10 +78,8 @@ final class WebStorageOwnershipUITests: XCTestCase {
             if listButton.waitForExistence(timeout: 2) {
                 listButton.tap()
             } else {
-                let menu = app.buttons["miniapp.back-to-list"]
-                XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription)
-                menu.press(forDuration: 1.0)
-                tap("miniapp.switch.\(owner)")
+                tap("miniapp.back-to-list")
+                tap("miniapp.\(owner)")
             }
             let ready = app.staticTexts.matching(identifier: "web-storage.page")
                 .matching(NSPredicate(format: "label == %@", "page-ready")).firstMatch

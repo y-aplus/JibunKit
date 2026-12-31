@@ -6,6 +6,14 @@ public enum MiniAppLauncherLayout: String, Codable, CaseIterable, Sendable {
     case grid
 }
 
+/// Action taken when tapping vs. long-pressing the back button inside a mini app.
+public enum MiniAppBackButtonAction: String, Codable, CaseIterable, Sendable {
+    /// Tap returns to the home launcher; touch and hold opens the app switcher.
+    case homeOnTap
+    /// Tap opens the app switcher; touch and hold returns to the home launcher.
+    case switcherOnTap
+}
+
 /// Ordering rule for non-pinned mini apps on the launcher.
 public enum MiniAppLauncherSortOrder: String, Codable, CaseIterable, Sendable {
     case custom
@@ -20,6 +28,7 @@ public struct MiniAppLauncherPreferences: @unchecked Sendable {
     public static let sortOrderStorageKey = "jibunkit.launcher.sort-order"
     public static let pinnedIDsStorageKey = "jibunkit.launcher.pinned-ids"
     public static let customOrderStorageKey = "jibunkit.launcher.custom-order"
+    public static let backButtonActionStorageKey = "jibunkit.launcher.back-button-action"
 
     private let defaults: UserDefaults
 
@@ -50,6 +59,19 @@ public struct MiniAppLauncherPreferences: @unchecked Sendable {
         }
         nonmutating set {
             defaults.set(newValue.rawValue, forKey: Self.sortOrderStorageKey)
+        }
+    }
+
+    public var backButtonAction: MiniAppBackButtonAction {
+        get {
+            guard let raw = defaults.string(forKey: Self.backButtonActionStorageKey),
+                  let parsed = MiniAppBackButtonAction(rawValue: raw) else {
+                return .homeOnTap
+            }
+            return parsed
+        }
+        nonmutating set {
+            defaults.set(newValue.rawValue, forKey: Self.backButtonActionStorageKey)
         }
     }
 

@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 @Observable
 final class AppNavigation {
     enum HostSheet: String, Identifiable { case backup, management, incoming, search; var id: String { rawValue } }
+    enum LauncherSurface: Equatable { case home, switcher }
     struct SearchContinuation { let query: String; let routes: [MiniAppRoute] }
     var hostSheet: HostSheet?
     private var queuedHostSheet: HostSheet?
@@ -20,11 +21,15 @@ final class AppNavigation {
     private(set) var isPreparingIncoming = false
     private var incomingTask: Task<Void, Never>?
     private(set) var activeID: MiniAppID?
+    private(set) var launcherSurface: LauncherSurface = .home
+    private(set) var switcherSessions = MiniAppSwitcherSessions()
+    let snapshots = MiniAppSnapshotStore()
     /// Every way into a mini app selects it here, so the lock follows `activeID`.
     let lock = MiniAppLockSession(store: MiniAppRegistry.lock, authenticate: MiniAppLockAuthentication.unlock)
     private(set) var stackID = UUID()
     private var selectionTask: Task<Void, Never>?
     private var pendingOwner: MiniAppID?
+    private var pendingSurface: LauncherSurface?
     private var paths: [MiniAppID: NavigationPath] = [:]
 
     // Values belong to a Feature within this scene. Switching changes the owner
@@ -46,32 +51,80 @@ final class AppNavigation {
         )
     }
 
-    private func select(_ owner: MiniAppID?) {
+    var visibleSwitcherIDs: [MiniAppID] {
+        switcherSessions.visibleIDs(
+            enabled: MiniAppRegistry.registeredIDs,
+            isShown: { MiniAppRegistry.focus.isShown($0) }
+        )
+    }
+
+    private func captureActiveSnapshotIfAllowed() {
+        guard let activeID,
+              lock.showsContent,
+              !MiniAppRegistry.lock.isLocked(activeID),
+              MiniAppRegistry.launchState.errors[activeID] == nil else {
+            if let activeID, MiniAppRegistry.lock.isLocked(activeID) {
+                snapshots.remove(activeID)
+            }
+            return
+        }
+        snapshots.capture(for: activeID)
+    }
+
+    private func select(_ owner: MiniAppID?, surface: LauncherSurface? = nil) {
         pendingOwner = owner
+        pendingSurface = surface
         guard selectionTask == nil else { return }
-        guard activeID != owner else { return }
+        if activeID == owner {
+            if owner == nil, let surface {
+                applyLauncherSurface(surface)
+            }
+            return
+        }
         if let previous = MiniAppRegistry.all.first(where: { $0.id == activeID })?.presentations,
            previous.hasPendingPresentations {
             // The old root must stay mounted while its native dismissal is
             // acknowledged. Repeated navigation requests keep the latest owner.
             selectionTask = Task { @MainActor in
                 await previous.dismissForNavigation()
+                captureActiveSnapshotIfAllowed()
                 let next = pendingOwner
-                commitSelection(next)
+                let nextSurface = pendingSurface
+                commitSelection(next, surface: nextSurface)
                 selectionTask = nil
             }
         } else {
-            commitSelection(owner)
+            captureActiveSnapshotIfAllowed()
+            commitSelection(owner, surface: surface)
         }
     }
 
-    private func commitSelection(_ owner: MiniAppID?) {
-        if let old = activeID, !MiniAppRegistry.management.isEnabled(old) { paths.removeValue(forKey: old) }
+    private func commitSelection(_ owner: MiniAppID?, surface: LauncherSurface? = nil) {
+        if let old = activeID, !MiniAppRegistry.management.isEnabled(old) {
+            paths.removeValue(forKey: old)
+            switcherSessions.close(old)
+            snapshots.remove(old)
+        }
         activeID = owner.flatMap { MiniAppRegistry.management.isEnabled($0) ? $0 : nil }
         lock.select(activeID)
-        if let activeID { MiniAppRegistry.recordUse(activeID) }
+        if let activeID {
+            MiniAppRegistry.recordUse(activeID)
+            switcherSessions.recordOpen(activeID)
+        } else {
+            applyLauncherSurface(surface ?? .home)
+        }
         stackID = UUID()
         presentQueuedHostSheet()
+    }
+
+    private func applyLauncherSurface(_ desired: LauncherSurface) {
+        snapshots.removeLocked { MiniAppRegistry.lock.isLocked($0) }
+        switch desired {
+        case .home:
+            launcherSurface = .home
+        case .switcher:
+            launcherSurface = visibleSwitcherIDs.isEmpty ? .home : .switcher
+        }
     }
 
     func requestHostSheet(_ sheet: HostSheet) {
@@ -194,7 +247,25 @@ final class AppNavigation {
         paths[owner] = path
     }
 
-    func showList() { select(nil) }
+    func showList() { select(nil, surface: .home) }
+
+    func showSwitcher() { select(nil, surface: .switcher) }
+
+    func closeInSwitcher(_ miniAppID: MiniAppID) {
+        paths.removeValue(forKey: miniAppID)
+        switcherSessions.close(miniAppID)
+        snapshots.remove(miniAppID)
+        if activeID == nil, launcherSurface == .switcher, visibleSwitcherIDs.isEmpty {
+            launcherSurface = .home
+        }
+    }
+
+    func syncSwitcherState() {
+        snapshots.removeLocked { MiniAppRegistry.lock.isLocked($0) }
+        if activeID == nil, launcherSurface == .switcher, visibleSwitcherIDs.isEmpty {
+            launcherSurface = .home
+        }
+    }
 
     /// Shortcuts appends `errorMessage` / `errorCode` / `errorDomain` / `x-source`
     /// to `x-error` callbacks. Strip only those standard callback error fields
@@ -274,8 +345,16 @@ final class AppNavigation {
     }
 
     func discardUnavailableOwners() {
+        let enabled = MiniAppRegistry.registeredIDs
         paths = paths.filter { $0.key == activeID || MiniAppRegistry.management.isEnabled($0.key) }
-        if let activeID, !MiniAppRegistry.management.isEnabled(activeID) { showList() }
+        switcherSessions.prune(keeping: enabled)
+        snapshots.prune(keeping: enabled)
+        snapshots.removeLocked { MiniAppRegistry.lock.isLocked($0) }
+        if let activeID, !MiniAppRegistry.management.isEnabled(activeID) {
+            showList()
+        } else if activeID == nil, launcherSurface == .switcher, visibleSwitcherIDs.isEmpty {
+            launcherSurface = .home
+        }
     }
 }
 

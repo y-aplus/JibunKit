@@ -104,10 +104,12 @@ private struct MiniAppSceneRoot: View {
                 activityConnectionID = nil
                 windowConnection.disconnect()
                 lockCover.disconnect()
+                navigation.snapshots.detach()
                 if let registration { AppSceneRouting.shared.unregister(registration) }
                 registration = nil
             }, connectScene: { scene in
                 lockCover.connect(scene: scene, navigation: navigation)
+                navigation.snapshots.attach(scene: scene)
                 windowConnection.connect(scene: scene, navigation: navigation,
                     phase: activityPhase, selectedID: navigation.activeID)
             }))

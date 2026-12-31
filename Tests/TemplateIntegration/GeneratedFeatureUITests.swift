@@ -3,14 +3,12 @@ import XCTest
 /// Copied only into the temporary Notes-integrated host by CI.
 @MainActor
 final class GeneratedFeatureUITests: XCTestCase {
-    /// The switcher is the long-press menu of the Feature root's back button.
+    /// Returns to the home launcher and opens another Feature.
     private func switchFeature(to owner: String, in app: XCUIApplication) {
-        let menu = app.buttons["miniapp.back-to-list"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10), app.debugDescription)
-        menu.press(forDuration: 1.0)
-        let item = app.buttons["miniapp.switch.\(owner)"]
-        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
-        item.tap()
+        let row = app.buttons["miniapp.\(owner)"]
+        revealLauncherRow(row, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
     }
 
     /// A launch can restore the Feature that the scene last showed, so a test

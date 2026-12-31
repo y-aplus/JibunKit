@@ -6,7 +6,7 @@
 runs the pre-build checks here, pushes the branch to `origin`, starts the
 "Build IPA (quick)" workflow (.github/workflows/quick-ipa.yml) in that
 repository, waits for it and prints a direct IPA link a device can open and
-pass to SideStore or AltStore. Commit your changes first: the build uses the
+pass to SideStore, BariStore, or AltStore. Commit your changes first: the build uses the
 pushed commit. It needs Git, Python 3 and a signed-in GitHub CLI (`gh`), so it
 also works on Windows and Linux.
 
@@ -143,7 +143,7 @@ def main(argv=None):
         run(["gh", "run", "download", str(run_id), "--repo", repo, "--name", ARTIFACT, "--dir", str(directory)])
         print(f"\nIPA: {ROOT / directory / 'JibunKit.ipa'}")
     else:
-        print(f"\nIPA for SideStore or AltStore (open on the device):\n"
+        print(f"\nIPA for SideStore, BariStore, or AltStore (open on the device):\n"
               f"  https://github.com/{repo}/releases/download/build-{run_id}/JibunKit.ipa")
         print("A private repository asks you to sign in to GitHub in the browser first.")
     return 0

@@ -72,13 +72,13 @@ From any machine with Git, Python 3 and a signed-in GitHub CLI, commit your chan
 python3 Tools/build-ipa.py
 ```
 
-It runs the Feature connection and string checks locally, pushes the current branch to `origin`, starts the **Build IPA (quick)** workflow (`quick-ipa.yml`) there, and waits for it. Once JibunKit is installed on your phone, the **Build** mini app detects the newer build automatically and hands it to SideStore; for a first-time install, the command also prints a direct IPA link. It always builds in the repository named by `origin`, never `upstream`; `--repo OWNER/REPO` chooses another one and `--download` saves the IPA under `build/` instead of creating a prerelease. It pushes with the GitHub CLI's sign-in; a push that includes a changed workflow file, as a merged upstream update can, needs its `workflow` scope once: `gh auth refresh -h github.com -s workflow`.
+It runs the Feature connection and string checks locally, pushes the current branch to `origin`, starts the **Build IPA (quick)** workflow (`quick-ipa.yml`) there, and waits for it. Once JibunKit is installed on your phone, the **Build** mini app detects the newer build automatically and hands it to SideStore or BariStore; for a first-time install, the command also prints a direct IPA link. It always builds in the repository named by `origin`, never `upstream`; `--repo OWNER/REPO` chooses another one and `--download` saves the IPA under `build/` instead of creating a prerelease. It pushes with the GitHub CLI's sign-in; a push that includes a changed workflow file, as a merged upstream update can, needs its `workflow` scope once: `gh auth refresh -h github.com -s workflow`.
 
 The quick build repeats the checks, generates the project, builds the app and its extensions in Release, checks what every IPA needs (arm64 executables, extension IDs and versions, InfoPlist translations, the App Group in the signed entitlements), ad-hoc signs and packages the IPA. It runs no tests, so it proves that the selected Features compile and package, not that they behave correctly. The job that builds the code has read-only access and no secrets; a separate job that runs no repository code creates the `build-RUN_ID` prerelease and deletes all but the five newest `build-` prereleases with their tags; named releases and prereleases are kept. A prerelease asset in a private repository requires signing in to GitHub in the device's browser.
 
 ### From the phone
 
-The **Build** mini app starts the same quick build from JibunKit itself, downloads the IPA when it is done and passes it to SideStore or AltStore through the share sheet. It needs a fine-grained GitHub token for the repository; see its [README](../Modules/Builder/README.md).
+The **Build** mini app starts the same quick build from JibunKit itself, then hands the IPA to SideStore (through a Shortcut), to BariStore (through an `ashell://` link), or to another app through the share sheet. It needs a fine-grained GitHub token for the repository; see its [README](../Modules/Builder/README.md).
 
 ## GitHub Actions build
 
@@ -157,6 +157,7 @@ An unsigned app cannot run on a normal device. Choose a signing and installation
 - Xcode can sign and install a local build on a connected device.
 - An organization may use its own supported distribution process.
 - SideStore can sign and install a compatible IPA and is the path used for some JibunKit device checks. See the [SideStore example](sidestore.md).
+- BariStore (running inside a-Shell / a-Shell mini with a loopback VPN) is also supported by the **Build** mini app via `ashell://` links, though not yet covered by a recorded physical-device check. See the [BariStore guide](baristore.md).
 
 SideStore is an example, not part of JibunKit and not a prerequisite for the source project. Follow the installer's own current documentation. Do not commit signing material or account credentials to this repository.
 

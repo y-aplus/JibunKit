@@ -702,6 +702,32 @@ public struct GitHubBuildClient: Sendable {
 
     /// Writes the run's IPA to `destination`.
     public func downloadIPA(runID: Int, to destination: URL) async throws {
+        let assetURL = try await ipaAssetURL(runID: runID)
+        try await downloadFromStorageToFile(authorized(URLRequest(url: assetURL), accept: "application/octet-stream"),
+                                            to: destination)
+    }
+
+    /// Resolves a short-lived, token-free HTTPS URL for the run's IPA from
+    /// GitHub's release asset redirect, suitable for handing to BariStore.
+    public func ipaDownloadURL(runID: Int) async throws -> URL {
+        let assetURL = try await ipaAssetURL(runID: runID)
+        let request = authorized(URLRequest(url: assetURL), accept: "application/octet-stream")
+        let (data, response) = try await transport.data(for: request, followRedirects: false)
+        if (300..<400).contains(response.statusCode) {
+            guard let location = response.value(forHTTPHeaderField: "Location"),
+                  let url = URL(string: location),
+                  url.scheme?.lowercased() == "https",
+                  url.host != nil,
+                  url.user == nil, url.password == nil else {
+                throw BuildClientError.invalidResponse
+            }
+            return url
+        }
+        try check(response, data: data)
+        throw BuildClientError.invalidResponse
+    }
+
+    private func ipaAssetURL(runID: Int) async throws -> URL {
         struct Release: Decodable {
             struct Asset: Decodable { let name: String; let url: URL }
             let assets: [Asset]
@@ -715,8 +741,7 @@ public struct GitHubBuildClient: Sendable {
         guard let asset = release.assets.first(where: { $0.name == Self.ipaName }) else {
             throw BuildClientError.missingIPA
         }
-        try await downloadFromStorageToFile(authorized(URLRequest(url: asset.url), accept: "application/octet-stream"),
-                                            to: destination)
+        return asset.url
     }
 
     /// The screenshots that the Launch check attached to the run's `launch-RUN_ID`

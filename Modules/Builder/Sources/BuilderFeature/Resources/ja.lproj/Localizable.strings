@@ -99,8 +99,23 @@
 "Simulator check" = "シミュレーター確認";
 "Simulator check of %@" = "%@のシミュレーター確認";
 
-/* Install with SideStore through a shortcut */
+/* Install with SideStore or BariStore */
 "Install with SideStore" = "SideStoreでインストール";
+"Install with BariStore" = "BariStoreでインストール";
+"Installer" = "インストーラー";
+"SideStore" = "SideStore";
+"BariStore" = "BariStore";
+"a-Shell App" = "a-Shellアプリ";
+"Auto" = "自動";
+"a-Shell" = "a-Shell";
+"a-Shell mini" = "a-Shell mini";
+"BariStore Setup" = "BariStoreの準備";
+"Runs the Shortcuts workflow to pass the downloaded IPA to SideStore." = "ショートカットを実行し、ダウンロードしたIPAをSideStoreに渡します。";
+"Opens a-Shell with a temporary download link for BariStore. No Shortcut is needed, and your GitHub token is not shared." = "一時的なIPAダウンロードURLをBariStore（a-Shell）へ渡します。ショートカットは不要で、GitHubトークンは渡されません。";
+"Open BariStore Website" = "BariStore公式サイトを開く";
+"1. Install a-Shell (or a-Shell mini) and a loopback VPN from the App Store." = "1. App Storeからa-Shell（またはa-Shell mini）とループバックVPNを入れます。";
+"2. Connect the loopback VPN and install BariStore in a-Shell using the BariStore website." = "2. ループバックVPNを接続し、BariStore公式サイトの手順でa-ShellにBariStoreを入れます。";
+"3. Tap Install with BariStore in Build to open the IPA directly in BariStore. You can also use Download the IPA and Share the IPA." = "3. ビルド画面の「BariStoreでインストール」を押すと、IPAがそのままBariStoreで開きます。「IPAをダウンロード」→「IPAを共有」からも渡せます。";
 "Install JibunKit" = "JibunKitをインストール";
 "SideStore Shortcut Setup" = "SideStoreショートカットの準備";
 "Shortcut Name" = "ショートカット名";
@@ -132,7 +147,7 @@
 
 /* Guided onboarding, diagnostics, catalog, AI copy, and scaffolding */
 "Set Up Cloud Builds" = "クラウドビルドを準備";
-"Build your personal JibunKit IPA on GitHub Actions without a Mac, then install it with SideStore." = "MacなしでGitHub Actionsから自分専用のJibunKit IPAをビルドし、SideStoreでインストールできます。";
+"Build your personal JibunKit IPA on GitHub Actions without a Mac, then install it with BariStore or SideStore." = "MacなしでGitHub Actionsから自分専用のJibunKit IPAをビルドし、BariStoreやSideStoreでインストールできます。";
 "1. Create your private JibunKit repository on GitHub." = "1. GitHubに自分用のプライベートJibunKitリポジトリを作成します。";
 "2. Enter OWNER/REPO below and tap Create a Token on GitHub." = "2. 下にOWNER/REPOを入力し、「GitHubでトークンを作成」をタップします。";
 "3. Paste the token and tap Save to check the connection." = "3. トークンを貼り付けて「保存」を押すと接続を確認できます。";
@@ -194,7 +209,7 @@
 "Choose Another Build" = "別のビルドを選ぶ";
 "Use This Build?" = "このビルドを使いますか？";
 "Download and Use" = "ダウンロードして使う";
-"First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it with SideStore over the current app; do not delete the app." = "先に、ミニアプリ一覧の「バックアップ」から書き出してください。以前のビルドは、新しいビルドで保存したデータを読めないことがあります。その後、今のアプリを削除せずにSideStoreで上書きインストールします。";
+"First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it over the current app without deleting the app." = "先に、ミニアプリ一覧の「バックアップ」から書き出してください。以前のビルドは、新しいビルドで保存したデータを読めないことがあります。その後、今のアプリを削除せずに上書きインストールします。";
 "Installed" = "インストール済み";
 "Selected" = "選択中";
 "Earlier build selected (%@ %@)" = "以前のビルドを選択中（%@ %@）";

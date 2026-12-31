@@ -635,4 +635,61 @@ final class BuilderModelTests: XCTestCase {
             XCTAssertNil(model.upstreamError)
         }
     }
+
+    @MainActor
+    func testBariStoreInstallerPersistsAndBuildsLinkWithoutDownloadingIPA() async throws {
+        // Older persisted state without installer fields defaults to SideStore / auto.
+        let legacyData = Data(#"{"repository":{"owner":"owner","name":"host","branch":"main"}}"#.utf8)
+        let decodedLegacy = try JSONDecoder().decode(BuilderState.self, from: legacyData)
+        XCTAssertEqual(decodedLegacy.installer, .sideStore)
+        XCTAssertEqual(decodedLegacy.bariStoreScheme, .auto)
+
+        let older = BuildRun(id: 10, status: "completed", conclusion: "success", created: created)
+        let newer = BuildRun(id: 25, status: "completed", conclusion: "success", created: created + 60)
+        let releaseJSON = """
+        {"assets": [{"name": "JibunKit.ipa", "url": "https://api.github.com/repos/owner/host/releases/assets/25"}]}
+        """
+        let transport = StubTransport([
+            ("/releases/tags/build-25", .init(status: 200, body: releaseJSON)),
+            ("/releases/assets/25", .init(status: 302, headers: ["Location": "https://release-assets.githubusercontent.com/25.ipa?sig=abc"])),
+        ])
+        let (model, storage) = makeModel(
+            state: BuilderState(
+                repository: BuildRepository(owner: "owner", name: "host", branch: "main"),
+                request: BuildRequest(requestedAt: created, run: older)
+            ),
+            transport: transport
+        )
+        model.newerBuild = newer
+        model.setInstaller(.bariStore)
+        model.setBariStoreScheme(.aShell)
+        XCTAssertEqual(storage.state.installer, .bariStore)
+        XCTAssertEqual(storage.state.bariStoreScheme, .aShell)
+
+        let preparedLink = await model.prepareBariStoreInstall()
+        let link = try XCTUnwrap(preparedLink)
+        XCTAssertTrue(link.absoluteString.hasPrefix("ashellplus://baristore%20open%20ipa."))
+        XCTAssertEqual(storage.state.request?.run?.id, 25)
+        XCTAssertFalse(model.isWorking)
+        XCTAssertFalse(model.isError)
+        XCTAssertNil(model.message)
+        // Does not download the IPA binary locally; stops at the 302 redirect.
+        XCTAssertEqual(transport.requests.count, 2)
+        XCTAssertFalse(transport.requests[1].followRedirects)
+
+        // Failed openURL presents BariStore setup sheet.
+        model.handleBariStoreOpenResult(accepted: true)
+        XCTAssertFalse(model.showingBariStoreSetup)
+        model.handleBariStoreOpenResult(accepted: false)
+        XCTAssertTrue(model.showingBariStoreSetup)
+
+        // Missing IPA surfaces an error and returns nil.
+        let failingTransport = StubTransport([("/releases/tags/build-25", .init(status: 404))])
+        let (failingModel, _) = makeModel(state: storage.state, transport: failingTransport)
+        let failedLink = await failingModel.prepareBariStoreInstall()
+        XCTAssertNil(failedLink)
+        XCTAssertTrue(failingModel.isError)
+        XCTAssertNotNil(failingModel.message)
+        XCTAssertFalse(failingModel.isWorking)
+    }
 }

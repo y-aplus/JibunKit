@@ -59,6 +59,35 @@ public enum BuiltIPA {
         return components.url!
     }
 
+    /// Official BariStore website for setup instructions.
+    public static let bariStoreWebsiteURL = URL(string: "https://barismd.github.io/BariStore/")!
+
+    /// Maximum Base64url part length accepted by BariStore links (`links.py`).
+    static let bariStoreMaxPartLength = 4096
+
+    /// Builds a BariStore link (`ashell://baristore%20open%20ipa.<base64url>`)
+    /// that hands an HTTPS IPA download URL to BariStore inside a-Shell.
+    /// Returns `nil` when `ipaURL` is not an `https://` URL without credentials
+    /// or exceeds BariStore's link length limit.
+    public static func bariStoreURL(for ipaURL: URL, scheme: BariStoreAppScheme = .auto) -> URL? {
+        guard var components = URLComponents(url: ipaURL, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.port != 0
+        else { return nil }
+        components.fragment = nil
+        guard let normalized = components.url?.absoluteString,
+              !normalized.contains(where: { $0.isWhitespace || $0 == "\\" })
+        else { return nil }
+        let encoded = Data(normalized.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        guard encoded.count <= bariStoreMaxPartLength else { return nil }
+        return URL(string: "\(scheme.rawValue)://baristore%20open%20ipa.\(encoded)")
+    }
+
     /// Parses a callback URL returned from Shortcuts' `x-error` parameter.
     /// Returns `nil` when `url` is not Builder's shortcut-setup callback.
     public static func shortcutError(from url: URL) -> String? {

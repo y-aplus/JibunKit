@@ -47,7 +47,7 @@ struct BuilderPublishedBuildsView: View {
             Button { Task { if await model.choose(build) { dismiss() } } } label: { Text("Download and Use", bundle: .module) }
             Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
         } message: { _ in
-            Text("First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it with SideStore over the current app; do not delete the app.",
+            Text("First export a backup from Backup in the mini app list. An earlier build may not read data saved by a newer one. Then install it over the current app without deleting the app.",
                  bundle: .module)
         }
     }

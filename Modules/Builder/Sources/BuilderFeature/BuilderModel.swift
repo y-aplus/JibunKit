@@ -97,6 +97,7 @@ final class BuilderModel {
     var isError = false
     var isWorking = false
     var showingShortcutSetup = false
+    var showingBariStoreSetup = false
     var shortcutSetupError: String?
     private var pendingShortcutAttemptAt: Date?
     private var leftAppForShortcut = false
@@ -215,6 +216,29 @@ final class BuilderModel {
             updated.insert(feature.id)
         }
         state.excludedFeatureIDs = updated.sorted()
+        do {
+            try environment.storage.saveState(state)
+        } catch {
+            show(error)
+        }
+    }
+
+    var installer: BuildInstaller { state.installer }
+    var bariStoreScheme: BariStoreAppScheme { state.bariStoreScheme }
+
+    func setInstaller(_ installer: BuildInstaller) {
+        guard state.installer != installer else { return }
+        state.installer = installer
+        do {
+            try environment.storage.saveState(state)
+        } catch {
+            show(error)
+        }
+    }
+
+    func setBariStoreScheme(_ scheme: BariStoreAppScheme) {
+        guard state.bariStoreScheme != scheme else { return }
+        state.bariStoreScheme = scheme
         do {
             try environment.storage.saveState(state)
         } catch {
@@ -631,6 +655,33 @@ final class BuilderModel {
         leftAppForShortcut = false
         shortcutSetupError = nil
         return BuiltIPA.shortcutURL(named: BuiltIPA.shortcutName)
+    }
+
+    /// Resolves a fresh, token-free HTTPS storage URL for the installable build
+    /// and wraps it in a BariStore link (`ashell://baristore%20open%20ipa.…`).
+    func prepareBariStoreInstall() async -> URL? {
+        if canUseNewerBuild { useNewerBuild() }
+        guard case .finished(let run) = progress, run.succeeded, let client = client() else { return nil }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let downloadURL = try await client.ipaDownloadURL(runID: run.id)
+            guard let link = BuiltIPA.bariStoreURL(for: downloadURL, scheme: state.bariStoreScheme) else {
+                throw BuildClientError.invalidResponse
+            }
+            message = nil
+            isError = false
+            return link
+        } catch {
+            show(error)
+            return nil
+        }
+    }
+
+    func handleBariStoreOpenResult(accepted: Bool) {
+        if !accepted {
+            showingBariStoreSetup = true
+        }
     }
 
     func handleShortcutOpenResult(accepted: Bool) {

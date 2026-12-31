@@ -1,5 +1,21 @@
 import Foundation
 
+/// Signing/installation tool handed built IPAs from Build.
+public enum BuildInstaller: String, Codable, CaseIterable, Equatable, Sendable {
+    case sideStore
+    case bariStore
+}
+
+/// URL scheme used to open BariStore inside a-Shell or a-Shell mini.
+public enum BariStoreAppScheme: String, Codable, CaseIterable, Equatable, Sendable {
+    /// `ashell://` — opens whichever of a-Shell or a-Shell mini iOS picks.
+    case auto = "ashell"
+    /// `ashellplus://` — targets a-Shell specifically.
+    case aShell = "ashellplus"
+    /// `ashellmini://` — targets a-Shell mini specifically.
+    case aShellMini = "ashellmini"
+}
+
 /// What Builder remembers between launches. The token is stored separately.
 public struct BuilderState: Codable, Equatable, Sendable {
     public var repository: BuildRepository?
@@ -14,16 +30,23 @@ public struct BuilderState: Codable, Equatable, Sendable {
     /// Set when an earlier build was chosen: the newest build known then. Build
     /// offers only builds after it, so the chosen one is not replaced.
     public var skippedNewerRunID: Int?
+    /// Selected installer for handing off built IPAs.
+    public var installer: BuildInstaller
+    /// URL scheme used when `installer` is `.bariStore`.
+    public var bariStoreScheme: BariStoreAppScheme
 
     public init(repository: BuildRepository? = nil, request: BuildRequest? = nil, importRequest: ImportRequest? = nil,
                 upstream: BuildRepository? = nil, excludedFeatureIDs: [String] = [],
-                skippedNewerRunID: Int? = nil) {
+                skippedNewerRunID: Int? = nil, installer: BuildInstaller = .sideStore,
+                bariStoreScheme: BariStoreAppScheme = .auto) {
         self.repository = repository
         self.request = request
         self.importRequest = importRequest
         self.upstream = upstream
         self.excludedFeatureIDs = excludedFeatureIDs
         self.skippedNewerRunID = skippedNewerRunID
+        self.installer = installer
+        self.bariStoreScheme = bariStoreScheme
     }
 
     public init(from decoder: Decoder) throws {
@@ -34,6 +57,8 @@ public struct BuilderState: Codable, Equatable, Sendable {
         upstream = try container.decodeIfPresent(BuildRepository.self, forKey: .upstream)
         excludedFeatureIDs = try container.decodeIfPresent([String].self, forKey: .excludedFeatureIDs) ?? []
         skippedNewerRunID = try container.decodeIfPresent(Int.self, forKey: .skippedNewerRunID)
+        installer = try container.decodeIfPresent(BuildInstaller.self, forKey: .installer) ?? .sideStore
+        bariStoreScheme = try container.decodeIfPresent(BariStoreAppScheme.self, forKey: .bariStoreScheme) ?? .auto
     }
 }
 

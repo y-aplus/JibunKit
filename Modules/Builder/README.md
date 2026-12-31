@@ -1,6 +1,6 @@
 # Build
 
-A mini app that builds this JibunKit's IPA from the phone. It starts the repository's **Build IPA (quick)** workflow (`.github/workflows/quick-ipa.yml`) through the GitHub API, follows the run and has SideStore install the IPA through a shortcut, or hands the IPA to another app through the share sheet. It never opens GitHub in a browser.
+A mini app that builds this JibunKit's IPA from the phone. It starts the repository's **Build IPA (quick)** workflow (`.github/workflows/quick-ipa.yml`) through the GitHub API, follows the run and hands the IPA to SideStore (through a shortcut), to BariStore (through an `ashell://` link), or to another app through the share sheet. It never opens GitHub in a browser.
 
 ## Set up
 
@@ -16,7 +16,13 @@ The token is kept in the Keychain under this Feature's own service; the reposito
 
 ## Use
 
-Tap **Build the IPA**. While running, Builder shows live GitHub Actions step progress (for example `3/6 · Generate and build`) alongside the elapsed timer. The app may be closed while GitHub builds, which usually takes a few minutes. If you allow it, a notification a few minutes later reminds you to come back; it is sent at the expected time, not when GitHub finishes, so the build may still be running. When the run has finished, tap **Install with SideStore**. If this phone has not downloaded the build's IPA yet, Build downloads it in the foreground first and then hands off to Shortcuts.
+Tap **Build the IPA**. While running, Builder shows live GitHub Actions step progress (for example `3/6 · Generate and build`) alongside the elapsed timer. The app may be closed while GitHub builds, which usually takes a few minutes. If you allow it, a notification a few minutes later reminds you to come back; it is sent at the expected time, not when GitHub finishes, so the build may still be running.
+
+Choose your signing tool in **Settings → Installer**:
+
+### SideStore (default)
+
+When the run has finished, tap **Install with SideStore**. If this phone has not downloaded the build's IPA yet, Build downloads it in the foreground first and then hands off to Shortcuts.
 
 **Install with SideStore** runs a shortcut named **Install JibunKit** (in Japanese, **JibunKitをインストール**), which you make once in the Shortcuts app:
 
@@ -26,15 +32,23 @@ Tap **Build the IPA**. While running, Builder shows live GitHub Actions step pro
 
 The shortcut can also be run on its own, from the Home Screen or Siri, once a build has been requested. Because Build launches `shortcuts://run-shortcut` without `x-error`, Shortcuts and SideStore stay on screen to show native errors (such as VPN errors); if the shortcut has not been created yet, returning to Build opens the setup guide automatically (it is also available from **Settings**).
 
-Without the shortcut, tap **Download the IPA**, then **Share the IPA**. In the 2026-10-12 device check SideStore was listed in the share sheet but tapping it did nothing; choosing **Save to Files** and adding the IPA with SideStore's **+** button installed it.
+### BariStore (a-Shell)
+
+Select **BariStore** under **Settings → Installer** (and optionally choose **a-Shell App**: `Auto` uses `ashell://`, `a-Shell` uses `ashellplus://`, and `a-Shell mini` uses `ashellmini://`).
+
+When the run has finished, tap **Install with BariStore**. Build requests the release asset's short-lived, token-free HTTPS redirect URL from GitHub and opens `ashell://baristore%20open%20ipa.<base64url>`. BariStore downloads the IPA directly and shows its install screen—no Shortcut is needed, and your GitHub token is never sent to BariStore. See [docs/baristore.md](../../docs/baristore.md).
+
+### Share sheet
+
+Without either handoff, tap **Download the IPA**, then **Share the IPA**. In the 2026-10-12 device check SideStore was listed in the share sheet but tapping it did nothing; choosing **Save to Files** and adding the IPA with SideStore's **+** button (or BariStore's Files picker) installed it.
 
 The quick build runs no tests. A failed run shows a link to its page on GitHub.
 
 ## Newer builds
 
-An IPA built on GitHub records the run that built it and its commit in the app's Info.plist (`JibunKitBuildRunID` and `JibunKitBuildCommit`, written by `Tools/package-ipa.sh`). Each time the screen opens, Build looks for a `build-RUN_ID` prerelease with an IPA that a later successful run of the branch in the settings published, for example a build started from a computer with `python3 Tools/build-ipa.py`. When it finds one, **Install with SideStore** and **Download the IPA** use it directly.
+An IPA built on GitHub records the run that built it and its commit in the app's Info.plist (`JibunKitBuildRunID` and `JibunKitBuildCommit`, written by `Tools/package-ipa.sh`). Each time the screen opens, Build looks for a `build-RUN_ID` prerelease with an IPA that a later successful run of the branch in the settings published, for example a build started from a computer with `python3 Tools/build-ipa.py`. When it finds one, **Install with SideStore** / **Install with BariStore** and **Download the IPA** use it directly.
 
-An app built elsewhere, such as from Xcode, has no run ID, and Build does not look. Nothing runs in the background, and iOS does not let the app replace itself: installing stays a step in SideStore or AltStore.
+An app built elsewhere, such as from Xcode, has no run ID, and Build does not look. Nothing runs in the background, and iOS does not let the app replace itself: installing stays a step in SideStore, BariStore, or AltStore.
 
 ## Returning to an earlier build
 
@@ -42,7 +56,7 @@ When a new build turns out to be broken, tap **Choose Another Build**. It lists 
 
 1. Export a backup first, from **Backup** in the mini app list. An earlier build may not read data that a newer one saved, for example after a Feature changed its stored format.
 2. Choose the build and tap **Download and Use**. If the download fails, the previous choice and its IPA stay.
-3. Tap **Install with SideStore**. Install over the current app; deleting the app deletes its data.
+3. Tap **Install with SideStore** or **Install with BariStore**. Install over the current app; deleting the app deletes its data.
 
 Build then keeps the chosen build and does not offer the builds you went back from. It offers a build again once one newer than those is published. To return to a skipped build, choose it in the same list. A build made before this function was added does not know about the choice, so its Build screen offers the newest build again.
 

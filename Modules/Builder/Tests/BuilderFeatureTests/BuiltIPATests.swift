@@ -122,4 +122,38 @@ final class BuiltIPATests: XCTestCase {
         let unrelated = try XCTUnwrap(URL(string: "jibunkit://mini-app/counter?destination=shortcut-setup"))
         XCTAssertNil(BuiltIPA.shortcutError(from: unrelated))
     }
+
+    func testBariStoreURLUsesBase64urlAndRespectsSchemesAndValidation() throws {
+        let signed = try XCTUnwrap(URL(string: "https://release-assets.githubusercontent.com/assets/123?sig=a+b/c=&se=2026-12-31T02:55:09Z#frag"))
+        let autoLink = try XCTUnwrap(BuiltIPA.bariStoreURL(for: signed))
+        XCTAssertTrue(autoLink.absoluteString.hasPrefix("ashell://baristore%20open%20ipa."))
+
+        let encodedPart = String(autoLink.absoluteString.dropFirst("ashell://baristore%20open%20ipa.".count))
+        XCTAssertFalse(encodedPart.contains("+"))
+        XCTAssertFalse(encodedPart.contains("/"))
+        XCTAssertFalse(encodedPart.contains("="))
+
+        // Decode Base64url back to the normalized URL (fragment stripped).
+        var base64 = encodedPart
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let remainder = base64.count % 4
+        if remainder != 0 { base64 += String(repeating: "=", count: 4 - remainder) }
+        let decoded = try XCTUnwrap(Data(base64Encoded: base64)).map { $0 }
+        XCTAssertEqual(
+            String(decoding: decoded, as: UTF8.self),
+            "https://release-assets.githubusercontent.com/assets/123?sig=a+b/c=&se=2026-12-31T02:55:09Z"
+        )
+
+        let plusLink = try XCTUnwrap(BuiltIPA.bariStoreURL(for: signed, scheme: .aShell))
+        XCTAssertTrue(plusLink.absoluteString.hasPrefix("ashellplus://baristore%20open%20ipa."))
+        let miniLink = try XCTUnwrap(BuiltIPA.bariStoreURL(for: signed, scheme: .aShellMini))
+        XCTAssertTrue(miniLink.absoluteString.hasPrefix("ashellmini://baristore%20open%20ipa."))
+
+        // Rejects non-HTTPS, credentials in URL, or URLs exceeding BariStore's 4096-char Base64url limit.
+        XCTAssertNil(BuiltIPA.bariStoreURL(for: try XCTUnwrap(URL(string: "http://example.com/app.ipa"))))
+        XCTAssertNil(BuiltIPA.bariStoreURL(for: try XCTUnwrap(URL(string: "https://user:pass@example.com/app.ipa"))))
+        let huge = try XCTUnwrap(URL(string: "https://example.com/" + String(repeating: "a", count: 3200)))
+        XCTAssertNil(BuiltIPA.bariStoreURL(for: huge))
+    }
 }

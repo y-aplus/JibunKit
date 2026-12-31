@@ -570,6 +570,38 @@ final class GitHubBuildClientTests: XCTestCase {
         XCTAssertEqual(BuildProgress(decoded.request), .finished(state.request!.run!))
         XCTAssertFalse(decoded.request!.run!.succeeded)
     }
+
+    func testIPADownloadURLReturnsHTTPSRedirectWithoutFollowingIt() async throws {
+        let release = #"{"assets": [{"name": "JibunKit.ipa", "url": "https://api.github.com/repos/owner/host/releases/assets/2"}]}"#
+        let storageURL = "https://release-assets.githubusercontent.com/assets/2?sig=xyz"
+        let transport = StubTransport([
+            ("/releases/tags/build-42", .init(status: 200, body: release)),
+            ("/releases/assets/2", .init(status: 302, headers: ["Location": storageURL])),
+        ])
+        let resolved = try await client(transport).ipaDownloadURL(runID: 42)
+        XCTAssertEqual(resolved.absoluteString, storageURL)
+        XCTAssertEqual(transport.requests.count, 2)
+        XCTAssertFalse(transport.requests[1].followRedirects)
+        XCTAssertEqual(transport.requests[1].request.value(forHTTPHeaderField: "Accept"), "application/octet-stream")
+
+        // Rejects non-HTTPS redirect, credentials in redirect, or missing redirect.
+        for badReply in [
+            StubTransport.Reply(status: 302, headers: ["Location": "http://insecure.example/app.ipa"]),
+            StubTransport.Reply(status: 302, headers: ["Location": "https://user:pass@example.com/app.ipa"]),
+            StubTransport.Reply(status: 200, body: "DIRECT"),
+        ] {
+            let badTransport = StubTransport([
+                ("/releases/tags/build-42", .init(status: 200, body: release)),
+                ("/releases/assets/2", badReply),
+            ])
+            do {
+                _ = try await client(badTransport).ipaDownloadURL(runID: 42)
+                XCTFail("Expected invalidResponse for \(badReply)")
+            } catch {
+                XCTAssertEqual(error as? BuildClientError, .invalidResponse)
+            }
+        }
+    }
 }
 
 extension BuildRun {

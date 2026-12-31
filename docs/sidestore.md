@@ -1,6 +1,6 @@
 # Installing and updating with SideStore
 
-SideStore is an optional, verified installation example for JibunKit. It is not the only supported distribution concept, and this document does not claim that untested signing/install tools preserve the same identifiers, entitlements, data, or extensions.
+SideStore is an optional, verified installation example for JibunKit. It is not the only supported distribution concept (for BariStore inside a-Shell, see [baristore.md](baristore.md)), and this document does not claim that untested signing/install tools preserve the same identifiers, entitlements, data, or extensions.
 
 Release status is tracked in [status.md](status.md). Historical device observations below belong to their exact source and environment and must not be generalized.
 

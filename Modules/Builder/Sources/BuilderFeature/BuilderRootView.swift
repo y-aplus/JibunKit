@@ -4,7 +4,8 @@ import SwiftUI
 import UIKit
 
 /// Builds this JibunKit's IPA in GitHub Actions and hands it to SideStore
-/// through a shortcut, or to another app through the share sheet.
+/// through a shortcut, to BariStore through an `ashell://` link, or to another
+/// app through the share sheet.
 public struct BuilderRootView: View {
     @State private var model: BuilderModel
     @State private var askingNotificationConsent = false
@@ -92,6 +93,9 @@ public struct BuilderRootView: View {
         .sheet(isPresented: $model.showingShortcutSetup) {
             ShortcutSetupSheet(errorMessage: model.shortcutSetupError)
         }
+        .sheet(isPresented: $model.showingBariStoreSetup) {
+            BariStoreSetupSheet()
+        }
         .alert(Text("Notify When the Build Is Likely Done?", bundle: .module), isPresented: $askingNotificationConsent) {
             Button { answerNotificationConsent(true) } label: { Text("Allow", bundle: .module) }
             Button(role: .cancel) { answerNotificationConsent(false) } label: { Text("Don’t Allow", bundle: .module) }
@@ -110,7 +114,7 @@ public struct BuilderRootView: View {
                     Image(systemName: "hammer.circle.fill")
                         .foregroundStyle(.blue)
                 }
-                Text("Build your personal JibunKit IPA on GitHub Actions without a Mac, then install it with SideStore.", bundle: .module)
+                Text("Build your personal JibunKit IPA on GitHub Actions without a Mac, then install it with BariStore or SideStore.", bundle: .module)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 6) {
@@ -143,27 +147,52 @@ public struct BuilderRootView: View {
             }
             progressRow
             if model.installableRun != nil {
-                Button {
-                    Task {
-                        if let url = await model.prepareAndBeginShortcutInstall() {
-                            openURL(url) { accepted in
-                                model.handleShortcutOpenResult(accepted: accepted)
+                switch model.installer {
+                case .sideStore:
+                    Button {
+                        Task {
+                            if let url = await model.prepareAndBeginShortcutInstall() {
+                                openURL(url) { accepted in
+                                    model.handleShortcutOpenResult(accepted: accepted)
+                                }
                             }
                         }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.app")
+                            Text("Install with SideStore", bundle: .module)
+                        }
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
                     }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.down.app")
-                        Text("Install with SideStore", bundle: .module)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .disabled(model.isWorking)
+                    .accessibilityIdentifier("builder.installWithSideStore")
+                case .bariStore:
+                    Button {
+                        Task {
+                            if let url = await model.prepareBariStoreInstall() {
+                                openURL(url) { accepted in
+                                    model.handleBariStoreOpenResult(accepted: accepted)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.app")
+                            Text("Install with BariStore", bundle: .module)
+                        }
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
                     }
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .disabled(model.isWorking)
+                    .accessibilityIdentifier("builder.installWithBariStore")
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                .disabled(model.isWorking)
-                .accessibilityIdentifier("builder.installWithSideStore")
             }
             if let ipaURL = model.readyIPAURL {
                 ShareLink(item: ipaURL) {
@@ -491,6 +520,7 @@ private struct BuilderSettingsSheet: View {
     @Bindable var model: BuilderModel
     @Environment(\.dismiss) private var dismiss
     @State private var showingShortcutGuide = false
+    @State private var showingBariStoreGuide = false
 
     var body: some View {
         NavigationStack { // jibunkit: allow navigation-stack
@@ -540,8 +570,52 @@ private struct BuilderSettingsSheet: View {
                 }
 
                 Section {
-                    Button { showingShortcutGuide = true } label: {
-                        Label { Text("SideStore Shortcut Setup", bundle: .module) } icon: { Image(systemName: "square.stack.3d.up") }
+                    Picker(
+                        selection: Binding(
+                            get: { model.installer },
+                            set: { model.setInstaller($0) }
+                        )
+                    ) {
+                        Text("SideStore", bundle: .module).tag(BuildInstaller.sideStore)
+                        Text("BariStore", bundle: .module).tag(BuildInstaller.bariStore)
+                    } label: {
+                        Text("Installer", bundle: .module)
+                    }
+                    .accessibilityIdentifier("builder.installer")
+
+                    switch model.installer {
+                    case .sideStore:
+                        Button { showingShortcutGuide = true } label: {
+                            Label { Text("SideStore Shortcut Setup", bundle: .module) } icon: { Image(systemName: "square.stack.3d.up") }
+                        }
+                    case .bariStore:
+                        Picker(
+                            selection: Binding(
+                                get: { model.bariStoreScheme },
+                                set: { model.setBariStoreScheme($0) }
+                            )
+                        ) {
+                            Text("Auto", bundle: .module).tag(BariStoreAppScheme.auto)
+                            Text("a-Shell", bundle: .module).tag(BariStoreAppScheme.aShell)
+                            Text("a-Shell mini", bundle: .module).tag(BariStoreAppScheme.aShellMini)
+                        } label: {
+                            Text("a-Shell App", bundle: .module)
+                        }
+                        .accessibilityIdentifier("builder.bariStoreScheme")
+
+                        Button { showingBariStoreGuide = true } label: {
+                            Label { Text("BariStore Setup", bundle: .module) } icon: { Image(systemName: "terminal") }
+                        }
+                    }
+                } header: {
+                    Text("Installer", bundle: .module)
+                } footer: {
+                    switch model.installer {
+                    case .sideStore:
+                        Text("Runs the Shortcuts workflow to pass the downloaded IPA to SideStore.", bundle: .module)
+                    case .bariStore:
+                        Text("Opens a-Shell with a temporary download link for BariStore. No Shortcut is needed, and your GitHub token is not shared.",
+                             bundle: .module)
                     }
                 }
                 if let message = model.message, model.isError {
@@ -560,6 +634,9 @@ private struct BuilderSettingsSheet: View {
             .sheet(isPresented: $showingShortcutGuide) {
                 ShortcutSetupSheet(errorMessage: nil)
             }
+            .sheet(isPresented: $showingBariStoreGuide) {
+                BariStoreSetupSheet()
+            }
         }
     }
 
@@ -569,6 +646,37 @@ private struct BuilderSettingsSheet: View {
                 .foregroundStyle(ok ? .green : .orange)
             Text(verbatim: label)
                 .font(.subheadline)
+        }
+    }
+}
+
+private struct BariStoreSetupSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack { // jibunkit: allow navigation-stack
+            Form {
+                Section {
+                    Text("1. Install a-Shell (or a-Shell mini) and a loopback VPN from the App Store.", bundle: .module)
+                    Text("2. Connect the loopback VPN and install BariStore in a-Shell using the BariStore website.", bundle: .module)
+                    Text("3. Tap Install with BariStore in Build to open the IPA directly in BariStore. You can also use Download the IPA and Share the IPA.",
+                         bundle: .module)
+                } header: {
+                    Text("Steps", bundle: .module)
+                }
+                Section {
+                    Link(destination: BuiltIPA.bariStoreWebsiteURL) {
+                        Label { Text("Open BariStore Website", bundle: .module) } icon: { Image(systemName: "safari") }
+                    }
+                }
+            }
+            .navigationTitle(Text("BariStore Setup", bundle: .module))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { dismiss() } label: { Text("Done", bundle: .module) }
+                }
+            }
         }
     }
 }

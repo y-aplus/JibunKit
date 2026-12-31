@@ -177,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             print("  3. Build your first IPA: python3 Tools/build-ipa.py")
         else:
             print(f"  3. Watch your first build: https://github.com/{repo_slug}/actions/workflows/quick-ipa.yml")
-        print("  4. Install the IPA with SideStore, open Build, and paste your repository & token.")
+        print("  4. Install the IPA with BariStore or SideStore, open Build, and paste your repository & token.")
         return 0
     except InitHostError as error:
         print(f"error: {error}", file=sys.stderr)

@@ -2,7 +2,7 @@
 
 [BariStore](https://barismd.github.io/BariStore/) is an optional on-device signing and installation tool that runs inside [a-Shell](https://apps.apple.com/app/id1473805438) or [a-Shell mini](https://apps.apple.com/app/id1543537943) with a loopback VPN. Like [SideStore](sidestore.md), it is not provided by Apple or JibunKit, and JibunKit does not depend on a single installer.
 
-Release status and verified boundaries are tracked in [status.md](status.md). **JibunKit's release evidence has not yet recorded a physical-device check for BariStore installation, overwrite, refresh, shared storage, or extensions**; treat this guide as a supported workflow description, not a claim of device-verified behavior, until a dated device record exists.
+Release status and verified boundaries are tracked in [status.md](status.md). A physical-device check of **Build → Install with BariStore** and Shared Storage under BariStore was recorded on 2026-12-31 in [2026-12-31-baristore-builder-device.md](verification/2026-12-31-baristore-builder-device.md); read that record for exact boundaries and unobserved conditions.
 
 ## Prerequisites
 
@@ -51,7 +51,7 @@ Before rolling back to an earlier build with **Build → Choose Another Build**,
 
 ## Refresh signing
 
-Free Apple Account signatures expire after 7 days. With the loopback VPN connected on Wi-Fi, refresh JibunKit from BariStore's **My Apps**, or run `baristore refresh` in a-Shell (which can be automated with iOS Shortcuts per [BariStore's Shortcuts guide](https://github.com/barismd/BariStore/blob/main/docs/shortcut.md)).
+Free Apple Account signatures expire after 7 days. With the loopback VPN connected on Wi-Fi, refresh JibunKit from BariStore's **My Apps**, or run `baristore refresh` in a-Shell (which can be automated with iOS Shortcuts per [BariStore's Shortcuts guide](https://github.com/barismd/BariStore/blob/main/docs/shortcut.md)). If you normally keep another VPN connected (such as Tailscale), add a **Set VPN: Connect** action at the end of the Shortcut to reconnect it after `baristore refresh` finishes.
 
 ## App slots, identifiers, and extensions
 

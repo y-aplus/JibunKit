@@ -157,7 +157,7 @@ An unsigned app cannot run on a normal device. Choose a signing and installation
 - Xcode can sign and install a local build on a connected device.
 - An organization may use its own supported distribution process.
 - SideStore can sign and install a compatible IPA and is the path used for some JibunKit device checks. See the [SideStore example](sidestore.md).
-- BariStore (running inside a-Shell / a-Shell mini with a loopback VPN) is also supported by the **Build** mini app via `ashell://` links, though not yet covered by a recorded physical-device check. See the [BariStore guide](baristore.md).
+- BariStore (running inside a-Shell / a-Shell mini with a loopback VPN) is also supported by the **Build** mini app via `ashell://` links; see the [BariStore guide](baristore.md) and its [device check record](verification/2026-12-31-baristore-builder-device.md).
 
 SideStore is an example, not part of JibunKit and not a prerequisite for the source project. Follow the installer's own current documentation. Do not commit signing material or account credentials to this repository.
 

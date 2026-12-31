@@ -258,7 +258,11 @@ struct MiniAppListScreen: View {
         }
         .navigationTitle("Mini Apps")
         .toolbar(.visible, for: .navigationBar)
-        .searchable(text: $searchText, prompt: "Search by app name or ID")
+        .searchable(
+            text: $searchText,
+            placement: .navigationBarDrawer(displayMode: trimmedSearch.isEmpty ? .automatic : .always),
+            prompt: "Search by app name or ID"
+        )
         .overlay {
             if matchingApps.isEmpty && !trimmedSearch.isEmpty {
                 ContentUnavailableView.search(text: searchText)

@@ -13,6 +13,13 @@ final class MiniAppSwitcherUITests: XCTestCase {
         element.tap()
     }
 
+    private func swipeUpToClose(_ card: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let end = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
     private func ensureHome() {
         if app.buttons["management.open"].waitForExistence(timeout: 2) { return }
         if app.buttons["switcher.home"].exists {
@@ -26,7 +33,7 @@ final class MiniAppSwitcherUITests: XCTestCase {
         XCTAssertTrue(app.buttons["management.open"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
-    func testSwitcherNavigationBackgroundTapAndBackButtonSwap() {
+    func testSwitcherNavigationBackgroundTapSwapAndSwipeClose() {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         ensureHome()
@@ -50,23 +57,38 @@ final class MiniAppSwitcherUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(app.buttons["management.open"].waitForExistence(timeout: 10), app.debugDescription)
 
+        // Home bottom bar button reopens the switcher.
+        tap(app.buttons["launcher.switcher.open"])
+        XCTAssertTrue(reminderCard.waitForExistence(timeout: 10), app.debugDescription)
+        tap(app.buttons["switcher.home"])
+        XCTAssertTrue(app.buttons["management.open"].waitForExistence(timeout: 10), app.debugDescription)
+
         // Swap back button behavior: tap opens switcher, touch-and-hold returns home.
         tap(app.buttons["launcher.viewOptions"])
-        tap(app.buttons["launcher.backButton.switcherOnTap"])
+        tap(app.buttons["Tap: Switcher, Hold: Home"])
 
         tap(app.buttons["miniapp.counter"])
         XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
         back.tap()
-        XCTAssertTrue(app.buttons["switcher.card.counter"].waitForExistence(timeout: 10), app.debugDescription)
+        let counterCard = app.buttons["switcher.card.counter"]
+        XCTAssertTrue(counterCard.waitForExistence(timeout: 10), app.debugDescription)
 
         // Reopen counter from switcher, then touch-and-hold to jump straight to home.
-        app.buttons["switcher.card.counter"].tap()
+        counterCard.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
         back.press(forDuration: 0.8)
         XCTAssertTrue(app.buttons["management.open"].waitForExistence(timeout: 10), app.debugDescription)
 
+        // Swipe up both cards to close them; closing the last card returns to home.
+        tap(app.buttons["launcher.switcher.open"])
+        swipeUpToClose(counterCard)
+        XCTAssertTrue(reminderCard.waitForExistence(timeout: 10), app.debugDescription)
+        swipeUpToClose(reminderCard)
+        XCTAssertTrue(app.buttons["management.open"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["launcher.switcher.open"].exists)
+
         // Restore default back button setting.
         tap(app.buttons["launcher.viewOptions"])
-        tap(app.buttons["launcher.backButton.homeOnTap"])
+        tap(app.buttons["Tap: Home, Hold: Switcher"])
     }
 }
